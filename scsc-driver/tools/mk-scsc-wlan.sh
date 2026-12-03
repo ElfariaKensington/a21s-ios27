@@ -185,8 +185,8 @@ s = s.replace("&((sdev)->wiphy->dev)", "wiphy_dev((sdev)->wiphy)")
 p.write_text(s)
 PY
 
-	for p in "$W"/scsc/patches/*.patch; do
-		[ ! -f "$p" ] || patch -s --no-backup-if-mismatch -d src -p1 < "$p"
+	for p in "$W"/scsc/patches/*.patch "$ROOT/../patches/scsc-wlan-src.patch" "$ROOT/patches/scsc-wlan-src.patch"; do
+		[ ! -f "$p" ] || patch -N -s --no-backup-if-mismatch -d src -p1 < "$p" || true
 	done
 	echo "$SCSC_STAMP" > src/.release
 fi
@@ -400,6 +400,13 @@ s = s.replace(
 )
 p.write_text(s)
 PY
+	for hdr_dir in "$ROOT/scsc-driver/freebsd-headers" "$ROOT/../scsc-driver/freebsd-headers" "$ROOT/freebsd-headers"; do
+		if [ -f "$hdr_dir/linux/nl80211.h" ] && [ -f "$hdr_dir/net/cfg80211.h" ]; then
+			cp "$hdr_dir/linux/nl80211.h" freebsd/sys/compat/linuxkpi/common/include/linux/nl80211.h
+			cp "$hdr_dir/net/cfg80211.h" freebsd/sys/compat/linuxkpi/common/include/net/cfg80211.h
+			break
+		fi
+	done
 	echo "$FREEBSD $FREEBSD_SHA256 $PATCHES" > freebsd/.release
 fi
 

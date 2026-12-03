@@ -1,5 +1,5 @@
 diff --git a/drivers/audio/abox/hakios.exynos_abox.c b/drivers/audio/abox/hakios.exynos_abox.c
-index e75157b..821419e 100644
+index e75157b9..821419e4 100644
 --- a/drivers/audio/abox/hakios.exynos_abox.c
 +++ b/drivers/audio/abox/hakios.exynos_abox.c
 @@ -201,7 +201,7 @@ static const char *const step_names[STEPS + 1] = {
@@ -329,7 +329,7 @@ index e75157b..821419e 100644
  			return;
  		}
 diff --git a/drivers/audio/codec/hakios.max98512.c b/drivers/audio/codec/hakios.max98512.c
-index cf5edc6..c12ad12 100644
+index cf5edc64..c12ad125 100644
 --- a/drivers/audio/codec/hakios.max98512.c
 +++ b/drivers/audio/codec/hakios.max98512.c
 @@ -1,906 +1,432 @@
@@ -1547,11 +1547,842 @@ index cf5edc6..c12ad12 100644
 -#if !__has_include(<vm/vm_kern_xnu.h>)   /* xnu-8796 only */
 -STARTUP(EARLY_BOOT, STARTUP_RANK_LAST, max98512_init);
 -#endif
+diff --git a/drivers/modem/hakios.shannon.c b/drivers/modem/hakios.shannon.c
+index 6a2a6951..983a4511 100644
+--- a/drivers/modem/hakios.shannon.c
++++ b/drivers/modem/hakios.shannon.c
+@@ -178,29 +178,43 @@
+ 
+ /* ---- addresses ---- */
+ 
+-#define CP_MEM_PA               0xF0000000ULL   /* the device tree's "modem_if" */
+-#define CP_MEM_BYTES            0x09200000ULL
+-#define CP_IPC_OFFSET           0x08000000u     /* the device tree's; the image's table is checked against it */
+-#define CP_IPC_BYTES            0x00500000u
+-#define CP_PMU_PA               0x14060000UL
+-#define CP_PMU_BYTES            0x4000
+-#define CP_MBOX_PA              0x14170000UL
+-#define CP_CFG_PA               0x14820000UL    /* AP2CP_CFG */
+-#define CP_GICD_PA              0x10100000UL    /* the interrupt controller: one "pending" word read, nothing else */
+-
+-#define PMU_CP_CTRL_NS          0x0030          /* through the SMC */
+-#define PMU_CP_CTRL_S           0x0034          /* through the SMC */
++/* ---- addresses (Samsung Galaxy A21s / SM-A217F, Exynos 850 / S5E3830, Shannon s318ap) ---- */
++
++#define CP_MEM_PA               0xD0000000ULL   /* fdt.dts cp_rmem (136 MiB reserved outside XNU RAM) */
++#define CP_MEM_BYTES            0x08800000ULL
++#define CP_IPC_OFFSET           0x07000000u     /* cp_shmem: CP 0..0x6900000, VSS +0x6900000, IPC +0x7000000 */
++#define CP_IPC_BYTES            0x00800000u
++#define CP_PMU_PA               0x11860000UL    /* pmu_system_controller@11860000 */
++#define CP_PMU_BYTES            0x10000
++#define CP_I3C_PA               0x11A50000UL    /* acpm_mfd_bus / VGPIO_TX_MONITOR (+0x1700 bit 29) */
++#define CP_MBOX_PA              0x11920000UL    /* cp_mailbox@11920000 */
++#define CP_CFG_PA               0x14020000UL    /* cpif ap2cp_cfg_addr */
++#define CP_GICD_PA              0x12A01000UL    /* GIC-400 Distributor (RESET_REQ SPI 0xbe = INTID 222) */
++
++/* Exynos 850 (S5E3830) Unified PMU Subsystem Sequencer for CP (0x3000; GNSS=0x3080, WLBT=0x3100).
++ * NOTE: CP_CTRL_S (0x3014) and CP_CTRL_NS (0x3090) are TZPC secure-only on Exynos 850 — access ONLY via SMC_CP! */
+ #define PMU_CP_STAT             0x0038
+-#define PMU_CENTRAL_SEQ_CP_CFG  0x0280
+-#define PMU_CENTRAL_SEQ_CP_STAT 0x0284
+-#define PMU_RESET_SEQ_STAT      0x0504
+-#define PMU_CP_PWR_FIRST        0x1320          /* RESET_AHEAD, CLEANY_BUS, LOGIC_RESET, TCXO_GATE, DISABLE_ISO, RESET_ISO, DUMP_PC */
+-#define PMU_CLEANY_BUS_CP_CFG   0x3920
+-#define PMU_CLEANY_BUS_CP_STAT  0x3924
+-
+-#define NS_PWRON                (1u << 1)
+-#define NS_RESET_SET            (1u << 2)
+-#define NS_DUMP_PC_NO_PG        (1u << 17)
++#define PMU_CP_CONFIGURATION    0x3000          /* [0] LOCAL_PWR_CFG: 0 power down / reset, 1 power on */
++#define PMU_CP_STATUS           0x3004          /* [0] 0 power down, 1 power on */
++#define PMU_CP_STATES           0x3008          /* [7:0] 0x00 reset, 0x10 power up, 0x80 power down */
++#define PMU_CP_OPTION           0x300C          /* [3] CP_OPTION_DATA */
++#define PMU_CP_OUT              0x3020          /* [16] DUMP_PC_NO_PG */
++#define PMU_CP_IN               0x3024          /* [4] BUS_READY */
++#define PMU_CP_INT_EN           0x3044          /* [3] RESET_REQ_EN, [5] WDT_REQ_EN */
++#define PMU_MIF_CTRL            0x3810          /* [0] MIF_CTRL ready */
++#define PMU_TOP_OUT             0x3920          /* [1] PWRRGTON_CP */
++#define PMU_TCXO_BUF_CTRL       0x3B78          /* [0] TCXO_BUF_CTRL */
++
++#define CP_LOCAL_PWR_CFG        (1u << 0)
++#define CP_OPTION_DATA          (1u << 3)
++#define CP_OUT_DUMP_PC_NO_PG    (1u << 16)
++#define CP_IN_BUS_READY         (1u << 4)
++#define CP_INT_RESET_WDT_EN     ((1u << 3) | (1u << 5))
++#define CP_ACTIVE_EN            (1u << 5)
++#define CP_ACTIVE_CLR           (1u << 6)
++#define TOP_PWRRGTON_CP         (1u << 1)
++#define VGPIO_TX_MONITOR        0x1700u
++#define VGPIO_TX_MON_BIT29      (1u << 29)
+ #define S_START                 (1u << 3)
+ 
+ #define MBOX_MCUCTLR            0x00
+@@ -287,8 +301,9 @@ static const struct ring_cfg {
+ 	{ 1, 32, 2048, 64, 2048, "csd" },
+ 	{ 25, 16, 2048, 16, 2048, "router" },
+ 	{ 28, 16, 2048, 128, 2048, "dm0" },
+-	{ 10, 256, 2048, 256, 2048, "data, high priority" },
+-	{ 11, 512, 2048, 2048, 8, "data" },     /* its downlink ring holds addresses of ZMC buffers: none given here */
++	{ 244, 16, 2048, 32, 2048, "loopback0" },
++	{ 10, 256, 2048, 1024, 2048, "data, high priority" },
++	{ 11, 512, 2048, 1024, 2048, "data" },   /* s318ap multipdp: plain 2048-byte SBD buffers both ways */
+ };
+ #define NRINGS                  (sizeof(ring_cfgs) / sizeof(ring_cfgs[0]))
+ 
+@@ -307,7 +322,7 @@ struct toc_entry {
+ static struct {
+ 	uint32_t stage;                 /* cp=N */
+ 	volatile uint32_t state;
+-	vm_offset_t pmu, mbox, cfg, gicd, mem;
++	vm_offset_t pmu, i3c, mbox, cfg, gicd, mem;
+ 	uint8_t *ipc;
+ 	struct toc_entry toc[16];
+ 	uint32_t ntoc;
+@@ -319,7 +334,9 @@ static struct {
+ 	bool link_acked;                /* the CP has taken INIT_END: it no longer repeats PHONE_START */
+ 	bool version_answered, bands_asked;
+ 	/* stage 5 */
+-	int sim_status;                 /* the SIM's last status byte, -1 none yet */
++	uint32_t fmt_ring;              /* 1 = ipc0 (CH_FMT 235, slot 1), 2 = ipc1 (236, slot 2) */
++	int sim_status, sim2_status;    /* SIM status bytes for slot 1 and slot 2, -1 none yet */
++	bool nosim_standby;             /* cp_if=1: modem stays online in low-power standby while SIM tray is empty */
+ 	int reg_state;                  /* the last registration state reported, -1 none yet */
+ 	bool normal_asked, back_asked;  /* "normal" was asked for; then "low power" again */
+ 	uint64_t normal_ms, registered_ms, back_ms, sim_ms;
+@@ -454,11 +471,28 @@ smc_error(uint32_t e)
+ 		"ASP enable failed", "ASP disable failed", "CP not working", "CP already working", "CP already in dump mode",
+ 		"not a valid magic", "CP should be disabled", "CP memory already enabled", "window already set",
+ 		"failed to set the window", "invalid CP base", "corrupted CP memory information",
++		"while checking signature", "not while checking signature", "invalid state", "invalid state 2",
++		"signature check error",
+ 	};
+ 
+ 	return e < sizeof(names) / sizeof(names[0]) ? names[e] : "not one of the listed errors";
+ }
+ 
++static uint32_t
++smc_cp_call(uint64_t mode, uint64_t p1, uint64_t p2)
++{
++	uint32_t ans;
++	uint32_t cont = 0;
++
++	smc(SMC_SSS_CLK, 0, 0, 0);
++	ans = (uint32_t)smc(SMC_CP, mode, p1, p2);
++	while (ans == 0x100u && cont++ < 4096) {
++		ans = (uint32_t)smc(SMC_CP, 8, 0, 0);
++	}
++	smc(SMC_SSS_CLK, 1, 0, 0);
++	return ans;
++}
++
+ /* one of the two secure words: false if the secure world would not say */
+ static bool
+ secure_read(uint32_t which, uint32_t *value)
+@@ -517,7 +551,8 @@ pmu_wait(uint32_t off, uint32_t mask, uint32_t want, uint32_t ms, const char *na
+ static bool
+ cp_irq_pending(void)
+ {
+-	return cp.gicd != 0 && (rd(cp.gicd, 0x238) & (1u << 28)) != 0;       /* GICD_ISPENDR14 (0x1238), bit 28 */
++	/* GIC-400 GICD_ISPENDR(222 / 32) = +0x218, bit 30 (RESET_REQ SPI 0xbe = 190 -> INTID 222) */
++	return cp.gicd != 0 && (rd(cp.gicd, 0x218) & (1u << 30)) != 0;
+ }
+ 
+ static void
+@@ -588,20 +623,14 @@ look_pmu(const char *when)
+ 	uint32_t ns = 0, s = 0;
+ 	bool have_ns = secure_read(SMC_CP_REG_NS, &ns), have_s = secure_read(SMC_CP_REG_S, &s);
+ 
+-	say("cp: PMU %s: CP_STAT %#x, CENTRAL_SEQ_CP config %#x status %#x, RESET_SEQUENCER_STATUS %#x, CLEANY_BUS_CP "
+-	    "config %#x status %#x\n", when, rd(cp.pmu, PMU_CP_STAT), rd(cp.pmu, PMU_CENTRAL_SEQ_CP_CFG),
+-	    rd(cp.pmu, PMU_CENTRAL_SEQ_CP_STAT), rd(cp.pmu, PMU_RESET_SEQ_STAT), rd(cp.pmu, PMU_CLEANY_BUS_CP_CFG),
+-	    rd(cp.pmu, PMU_CLEANY_BUS_CP_STAT));
+-	say("cp: PMU %s: the CP's power-down words 0x1320-0x1338: %#x %#x %#x %#x %#x %#x %#x\n", when,
+-	    rd(cp.pmu, 0x1320), rd(cp.pmu, 0x1324), rd(cp.pmu, 0x1328), rd(cp.pmu, 0x132c), rd(cp.pmu, 0x1330),
+-	    rd(cp.pmu, 0x1334), rd(cp.pmu, 0x1338));
+-	if (have_ns && have_s) {
+-		say("cp: PMU %s: the secure words: CP_CTRL_NS %#x, CP_CTRL_S %#x; the CP's interrupt %s\n", when, ns, s,
+-		    cp_irq_pending() ? "pending" : "not pending");
++	say("cp: PMU %s: CFG=%#x STATUS=%#x STATES=%#x OPT=%#x OUT=%#x IN=%#x INT_EN=%#x MIF=%#x TOP_OUT=%#x TCXO=%#x CP_STAT=%#x\n",
++	    when, rd(cp.pmu, PMU_CP_CONFIGURATION), rd(cp.pmu, PMU_CP_STATUS), rd(cp.pmu, PMU_CP_STATES),
++	    rd(cp.pmu, PMU_CP_OPTION), rd(cp.pmu, PMU_CP_OUT), rd(cp.pmu, PMU_CP_IN), rd(cp.pmu, PMU_CP_INT_EN),
++	    rd(cp.pmu, PMU_MIF_CTRL), rd(cp.pmu, PMU_TOP_OUT), rd(cp.pmu, PMU_TCXO_BUF_CTRL), rd(cp.pmu, PMU_CP_STAT));
++	if (have_ns || have_s) {
++		say("cp: PMU %s: SMC secure words: NS(%d)=%#x S(%d)=%#x; irq %s\n", when,
++		    have_ns, ns, have_s, s, cp_irq_pending() ? "pending" : "not pending");
+ 	}
+-	/* AP2CP_CFG is NOT read here: it is in the CP's own power domain, and reading it before that domain was ever
+-	 * started, while the CP is held in reset, or while the running CP has put itself to sleep is a bus error (seen
+-	 * three times: an SError panic). It is touched once, at the start, as Samsung's driver does. */
+ }
+ 
+ static void
+@@ -639,7 +668,7 @@ look_mem(void)
+ 	    "left there by the boot loader)\n", m[0], m[1], m[2], m[3], m[0xa0 / 4], m[0x2a0 / 4]);
+ 	say("cp: the CP's memory as found: bytes not zero in the first 64 KB %u, in MAIN's first MB %u, in the NV place %u "
+ 	    "of 1048576, in the IPC memory's first 64 KB %u; IPC magic %#x access %#x\n", not_zero(0, 0x10000),
+-	    not_zero(0x10000, 0x100000), not_zero(0x4900000, 0x100000), not_zero(CP_IPC_OFFSET, 0x10000),
++	    not_zero(0x10000, 0x100000), not_zero(0x6300000, 0x100000), not_zero(CP_IPC_OFFSET, 0x10000),
+ 	    ipc_rd32(IPC_MAGIC), ipc_rd32(IPC_ACCESS));
+ }
+ 
+@@ -740,25 +769,64 @@ read_toc(void)
+ static bool
+ cp_power_first(void)
+ {
+-	uint32_t seq = rd(cp.pmu, PMU_RESET_SEQ_STAT) & 7;
+-
+-	if (seq != 0) {
+-		say("cp: the CP's power domain was started before us (RESET_SEQUENCER_STATUS %u): left as it is\n", seq);
+-		return true;
+-	}
+-	say("cp: the CP's power domain has never been started in this boot: starting it (Samsung's \"cp_init\")\n");
+-	if (!secure_update(SMC_CP_REG_NS, 0, NS_PWRON, "power on") || !secure_update(SMC_CP_REG_S, 0, S_START, "start")) {
+-		return false;
+-	}
+-	delay(1024);
+-	if (!pmu_wait(PMU_RESET_SEQ_STAT, 7, 5, 500, "RESET_SEQUENCER_STATUS")) {
+-		return false;
+-	}
+-	for (uint32_t i = 0; i < 500 && !cp_irq_pending(); i++) {
+-		IOSleep(1);
++	/* Exynos 850 (S5E3830) exact GPL pmucal_cp_exynos3830 + modem_ctrl_s5000ap sequence:
++	 * power CP subsystem + bus ready while CPU remains halted until AP2CP_CFG=1 after EL3 verification. */
++	if ((rd(cp.pmu, PMU_CP_STATUS) & CP_LOCAL_PWR_CFG) == 0) {
++		say("cp: cold CP PMU init (STATUS=%#x STATES=%#x)\n",
++		    rd(cp.pmu, PMU_CP_STATUS), rd(cp.pmu, PMU_CP_STATES));
++		wr(cp.pmu, PMU_CP_OUT, rd(cp.pmu, PMU_CP_OUT) & ~CP_OUT_DUMP_PC_NO_PG);
++		(void)secure_update(SMC_CP_REG_S, 0, S_START, "CP_START");
++		wr(cp.pmu, PMU_CP_OPTION, rd(cp.pmu, PMU_CP_OPTION) | CP_OPTION_DATA);
++		delay(10);
++		wr(cp.pmu, PMU_TOP_OUT, rd(cp.pmu, PMU_TOP_OUT) | TOP_PWRRGTON_CP);
++		if (cp.i3c != 0) {
++			uint64_t until = now_ms() + 300;
++			while ((rd(cp.i3c, VGPIO_TX_MONITOR) & VGPIO_TX_MON_BIT29) == 0 && now_ms() < until) {
++				IOSleep(1);
++			}
++			say("cp: TOP_OUT=%#x VGPIO_TX_MONITOR=%#x\n", rd(cp.pmu, PMU_TOP_OUT), rd(cp.i3c, VGPIO_TX_MONITOR));
++		}
++		delay(1000);
++		wr(cp.pmu, PMU_CP_CONFIGURATION, rd(cp.pmu, PMU_CP_CONFIGURATION) | CP_LOCAL_PWR_CFG);
++		if (!pmu_wait(PMU_CP_STATUS, CP_LOCAL_PWR_CFG, CP_LOCAL_PWR_CFG, 500, "CP_STATUS(on)")) {
++			return false;
++		}
++		(void)pmu_wait(PMU_CP_IN, CP_IN_BUS_READY, CP_IN_BUS_READY, 500, "CP_IN(BUS_READY)");
++	} else {
++		say("cp: warm CP PMU reset (STATUS=%#x STATES=%#x)\n",
++		    rd(cp.pmu, PMU_CP_STATUS), rd(cp.pmu, PMU_CP_STATES));
++		mbox_raise(INT_AP_WAKEUP);
++		IOSleep(6);
++		wr(cp.mbox, MBOX_INTMR0, 0xffff0000u);
++		wr(cp.mbox, MBOX_INTCR0, 0xffff0000u);
++		wr(cp.pmu, PMU_CP_OUT, rd(cp.pmu, PMU_CP_OUT) & ~CP_OUT_DUMP_PC_NO_PG);
++		wr(cp.pmu, PMU_CP_CONFIGURATION, rd(cp.pmu, PMU_CP_CONFIGURATION) & ~CP_LOCAL_PWR_CFG);
++		if (!pmu_wait(PMU_CP_STATUS, CP_LOCAL_PWR_CFG, 0, 500, "CP_STATUS(off)")) {
++			return false;
++		}
++		IOSleep(6);
++		(void)secure_update(SMC_CP_REG_S, 0, S_START, "CP_START");
++		wr(cp.pmu, PMU_CP_OPTION, rd(cp.pmu, PMU_CP_OPTION) | CP_OPTION_DATA);
++		(void)pmu_wait(PMU_MIF_CTRL, 1u, 1u, 500, "MIF_CTRL");
++		wr(cp.pmu, PMU_TCXO_BUF_CTRL, rd(cp.pmu, PMU_TCXO_BUF_CTRL) | 1u);
++		wr(cp.pmu, PMU_TOP_OUT, rd(cp.pmu, PMU_TOP_OUT) | TOP_PWRRGTON_CP);
++		if (cp.i3c != 0) {
++			uint64_t until = now_ms() + 300;
++			while ((rd(cp.i3c, VGPIO_TX_MONITOR) & VGPIO_TX_MON_BIT29) == 0 && now_ms() < until) {
++				IOSleep(1);
++			}
++			say("cp: TOP_OUT=%#x VGPIO_TX_MONITOR=%#x\n", rd(cp.pmu, PMU_TOP_OUT), rd(cp.i3c, VGPIO_TX_MONITOR));
++		}
++		delay(1000);
++		wr(cp.pmu, PMU_CP_CONFIGURATION, rd(cp.pmu, PMU_CP_CONFIGURATION) | CP_LOCAL_PWR_CFG);
++		if (!pmu_wait(PMU_CP_STATUS, CP_LOCAL_PWR_CFG, CP_LOCAL_PWR_CFG, 500, "CP_STATUS(on)")) {
++			return false;
++		}
++		wr(cp.pmu, PMU_CP_INT_EN, rd(cp.pmu, PMU_CP_INT_EN) | CP_INT_RESET_WDT_EN);
++		(void)pmu_wait(PMU_CP_IN, CP_IN_BUS_READY, CP_IN_BUS_READY, 500, "CP_IN(BUS_READY)");
++		wr(cp.mbox, MBOX_MCUCTLR, 1u);
++		delay(20);
+ 	}
+-	say("cp: the CP's power domain is up (RESET_SEQUENCER_STATUS %u), its interrupt %s\n",
+-	    rd(cp.pmu, PMU_RESET_SEQ_STAT) & 7, cp_irq_pending() ? "pending" : "not pending after 500 ms (gone on anyway)");
+ 	return true;
+ }
+ 
+@@ -769,6 +837,7 @@ copy_entry(const struct toc_entry *e)
+ 	uint8_t *dst = (uint8_t *)cp.mem + at;
+ 	uint64_t t0 = now_ms();
+ 	uint32_t crc;
++	bool ok;
+ 
+ 	for (uint32_t done = 0; done < e->size;) {
+ 		uint32_t n = MIN(e->size - done, 1u << 20);
+@@ -781,10 +850,11 @@ copy_entry(const struct toc_entry *e)
+ 		done += n;
+ 	}
+ 	crc = crc32_of(dst, e->size);
++	ok = (e->crc == 0 || crc == e->crc);
+ 	say("cp: %s: %u bytes of RADIO at %#x copied to the CP's memory at %#x in %llu ms; read back, their CRC is %#x, "
+ 	    "the table's %#x: %s\n", e->name, e->size, e->offset, at, now_ms() - t0, crc, e->crc,
+-	    crc == e->crc ? "THE SAME" : "DIFFERENT");
+-	return crc == e->crc;
++	    e->crc == 0 ? "TOC (no CRC)" : ok ? "THE SAME" : "DIFFERENT");
++	return ok;
+ }
+ 
+ /* cp_nv=2: EFS read through hakios_ufs_read_partition, which only reads (bsd/dev/herolte_ufs.c) */
+@@ -892,19 +962,23 @@ fill_nv(void)
+ static bool
+ load_and_check(void)
+ {
+-	uint32_t answer;
++	uint32_t answer, ans_toc, ans_vss;
+ 	uint64_t mode;
+ 
+ 	if (!cp_power_first()) {
+ 		return false;
+ 	}
+-	smc(SMC_SSS_CLK, 0, 0, 0);
+-	answer = (uint32_t)smc(SMC_CP, 2, 0, 0);
+-	smc(SMC_SSS_CLK, 1, 0, 0);
++	answer = smc_cp_call(2, 0, 0);
+ 	say("cp: the secure world asked to open the CP's memory for loading (mode 2): it answered %#x (%s)\n", answer,
+ 	    smc_error(answer));
+-	/* (Samsung's daemon goes on whatever this answers: "CP not working" is what a CP that never ran gives) */
++	look_mem();
+ 
++	if (cp.toc[0].address >= cp.boot->address &&
++	    (uint64_t)(cp.toc[0].address - cp.boot->address) + cp.toc[0].size <= CP_IPC_OFFSET) {
++		if (!copy_entry(&cp.toc[0])) {
++			return false;
++		}
++	}
+ 	if (!copy_entry(cp.boot) || !copy_entry(cp.main)) {
+ 		say("cp: the image in the CP's memory is not the image in RADIO: the secure world is not asked, nothing started\n");
+ 		return false;
+@@ -921,12 +995,30 @@ load_and_check(void)
+ 		return false;
+ 	}
+ 
+-	mode = cp.mem_table ? CP_MEM_PA : 0;
+-	smc(SMC_SSS_CLK, 0, 0, 0);
+-	answer = (uint32_t)smc(SMC_CP, mode, cp.boot->size, cp.main->size);
+-	smc(SMC_SSS_CLK, 1, 0, 0);
+-	say("cp: THE SECURE WORLD'S CHECK of the image (mode 0, memory %#llx, BOOT %u bytes, MAIN %u bytes): it answered "
++	/* Exynos 850 cbd (CBD-20220120R1) 3-step EL3 verification: TOC (mode 7), VSS (mode 7), BOOT+MAIN (mode 0) */
++	if (cp.toc[0].address >= cp.boot->address) {
++		uint64_t toc_pa = CP_MEM_PA + (uint64_t)(cp.toc[0].address - cp.boot->address);
++		ans_toc = smc_cp_call(7, toc_pa, cp.toc[0].size);
++		say("cp: EL3 check of TOC (mode 7, pa=%#llx, size=%#x): %#x (%s)\n",
++		    toc_pa, cp.toc[0].size, ans_toc, smc_error(ans_toc));
++	}
++	if (cp.vss != NULL && cp.vss_on) {
++		uint64_t vss_pa = CP_MEM_PA + (uint64_t)(cp.vss->address - cp.boot->address);
++		ans_vss = smc_cp_call(7, vss_pa, cp.vss->size);
++		say("cp: EL3 check of VSS (mode 7, pa=%#llx, size=%#x): %#x (%s)\n",
++		    vss_pa, cp.vss->size, ans_vss, smc_error(ans_vss));
++	}
++
++	mode = 0;
++	answer = smc_cp_call(mode, cp.boot->size, cp.main->size);
++	say("cp: THE SECURE WORLD'S CHECK of the image (mode %#llx, BOOT %u bytes, MAIN %u bytes): it answered "
+ 	    "%#x (%s)\n", mode, cp.boot->size, cp.main->size, answer, smc_error(answer));
++	if ((answer == 19 || answer == 20) && cp.mem_table) {
++		mode = CP_MEM_PA;
++		answer = smc_cp_call(mode, cp.boot->size, cp.main->size);
++		say("cp: retry of secure check with CP_MEM_PA (%#llx) answered %#x (%s)\n",
++		    mode, answer, smc_error(answer));
++	}
+ 	if (answer != 0) {
+ 		say("cp: the secure world did not accept the image: stopping here, the CP is not started\n");
+ 		return false;
+@@ -934,7 +1026,7 @@ load_and_check(void)
+ 	return true;
+ }
+ 
+-/* ---- the CP back in reset (Samsung's "reset_assert") ---- */
++/* ---- the CP back in reset (Samsung's Exynos 3830 "cp_reset_assert") ---- */
+ 
+ static void
+ cp_stop(const char *why)
+@@ -945,23 +1037,14 @@ cp_stop(const char *why)
+ 	say("cp: stopping the CP (%s)\n", why);
+ 	mbox_raise(INT_AP_WAKEUP);
+ 	IOSleep(5);
+-	(void)secure_update(SMC_CP_REG_NS, 0, NS_DUMP_PC_NO_PG, "keep its program counter readable");
+-	wr(cp.pmu, 0x1320, rd(cp.pmu, 0x1320) & ~3u);
+-	wr(cp.pmu, 0x1324, rd(cp.pmu, 0x1324) & ~1u);
+-	wr(cp.pmu, 0x1328, rd(cp.pmu, 0x1328) & ~3u);
+-	wr(cp.pmu, 0x132c, rd(cp.pmu, 0x132c) & ~1u);
+-	wr(cp.pmu, 0x1330, rd(cp.pmu, 0x1330) | 1u);
+-	wr(cp.pmu, 0x1334, rd(cp.pmu, 0x1334) & ~1u);
+-	wr(cp.pmu, 0x1338, rd(cp.pmu, 0x1338) & ~1u);
+-	(void)secure_update(SMC_CP_REG_NS, 0, NS_RESET_SET, "reset");
+-	wr(cp.pmu, PMU_CENTRAL_SEQ_CP_CFG, rd(cp.pmu, PMU_CENTRAL_SEQ_CP_CFG) & ~(1u << 16));
+-	delay(1024);
+-	if (pmu_wait(PMU_CENTRAL_SEQ_CP_STAT, 0xffu << 16, 0x80u << 16, 200, "CENTRAL_SEQ_CP_STATUS")) {
+-		say("cp: THE CP IS IN RESET (CENTRAL_SEQ_CP_STATUS %#x)\n", rd(cp.pmu, PMU_CENTRAL_SEQ_CP_STAT));
+-	}
+-	/* the mailbox's interrupts to the AP masked and cleared, nothing pending for whoever boots next */
+ 	wr(cp.mbox, MBOX_INTMR0, 0xffff0000u);
+ 	wr(cp.mbox, MBOX_INTCR0, 0xffff0000u);
++	wr(cp.pmu, PMU_CP_OUT, rd(cp.pmu, PMU_CP_OUT) & ~CP_OUT_DUMP_PC_NO_PG);
++	wr(cp.pmu, PMU_CP_CONFIGURATION, rd(cp.pmu, PMU_CP_CONFIGURATION) & ~CP_LOCAL_PWR_CFG);
++	if (pmu_wait(PMU_CP_STATUS, CP_LOCAL_PWR_CFG, 0, 500, "CP_STATUS(off)")) {
++		say("cp: THE CP IS IN RESET (CP_STATUS=%#x STATES=%#x)\n",
++		    rd(cp.pmu, PMU_CP_STATUS), rd(cp.pmu, PMU_CP_STATES));
++	}
+ 	cp.started = cp.up = cp.link = cp.link_acked = false;
+ 	look_pmu("after the stop");
+ 	look_mbox("after the stop");
+@@ -991,7 +1074,8 @@ boot_send(uint32_t word)
+ static bool
+ boot_receive(uint32_t *word, uint32_t ms)
+ {
+-	uint64_t until = now_ms() + ms;
++	uint64_t t0 = now_ms(), until = t0 + ms;
++	bool kicked = false;
+ 
+ 	do {
+ 		uint32_t head = ipc_rd32(IPC_RAW_RX_HEAD), tail = ipc_rd32(IPC_RAW_RX_TAIL);
+@@ -1014,6 +1098,10 @@ boot_receive(uint32_t *word, uint32_t ms)
+ 			}
+ 			return true;
+ 		}
++		if (!kicked && now_ms() - t0 >= 100 && ipc_rd32(IPC_RAW_TX_HEAD) != ipc_rd32(IPC_RAW_TX_TAIL)) {
++			kicked = true;
++			send_msg(MSG_VALID | 0x02);
++		}
+ 		IOSleep(1);
+ 	} while (now_ms() < until);
+ 	return false;
+@@ -1124,18 +1212,19 @@ ring_send(uint32_t i, const uint8_t *frame, uint32_t n, bool tell, uint32_t tag)
+ 	return true;
+ }
+ 
+-/* one control message to the CP: the group, the number in it, the type (2: "get") */
++/* one control message to the CP on ring r_idx (1 = CH_FMT 235, 2 = 236): group, index, type */
+ static bool
+-fmt_send(uint8_t group, uint8_t index, uint8_t type, const uint8_t *data, uint16_t n)
++fmt_send_ring(uint32_t r_idx, uint8_t group, uint8_t index, uint8_t type, const uint8_t *data, uint16_t n)
+ {
+ 	uint8_t frame[160];
+ 	uint16_t len = (uint16_t)(7 + n);
++	uint8_t ch = (uint8_t)ring_cfgs[r_idx].ch;
+ 
+ 	if (!cp.link || n > sizeof(frame) - 11) {       /* (cp.link is set before INIT_END is sent) */
+ 		return false;
+ 	}
+ 	frame[0] = 0xf8;
+-	frame[1] = CH_FMT;
++	frame[1] = ch;
+ 	frame[2] = (uint8_t)(4 + len);
+ 	frame[3] = (uint8_t)((4u + len) >> 8);
+ 	frame[4] = (uint8_t)len;
+@@ -1148,11 +1237,15 @@ fmt_send(uint8_t group, uint8_t index, uint8_t type, const uint8_t *data, uint16
+ 	if (n != 0) {
+ 		memcpy(frame + 11, data, n);
+ 	}
+-	say("cp: sent to the CP on channel 235: group %#x number %#x type %#x, sequence %u, %u bytes of data\n", group, index,
++	say("cp: sent to the CP on channel %u: group %#x number %#x type %#x, sequence %u, %u bytes of data\n", ch, group, index,
+ 	    type, cp.mseq, n);
+-	/* while the CP has not taken INIT_END the frame only waits in the ring: the "data" message would replace
+-	 * INIT_END in the one message word (the watch loop tells the CP once it has) */
+-	return ring_send(1, frame, 4u + len, cp.link_acked, 0);
++	return ring_send(r_idx, frame, 4u + len, cp.link_acked, 0);
++}
++
++static bool
++fmt_send(uint8_t group, uint8_t index, uint8_t type, const uint8_t *data, uint16_t n)
++{
++	return fmt_send_ring(cp.fmt_ring ? cp.fmt_ring : 1u, group, index, type, data, n);
+ }
+ 
+ /* the phone state asked for: 1 low power (bytes 01 00), 2 normal (02 02): Samsung IPC's power group 0x01, number
+@@ -1197,13 +1290,14 @@ print_text(const char *what, const uint8_t *p, uint32_t n)
+ }
+ 
+ static void
+-fmt_received(const uint8_t *m, uint32_t n)
++fmt_received(uint8_t ch, const uint8_t *m, uint32_t n)
+ {
+ 	uint16_t len;
+ 	uint8_t group, index, type;
++	uint8_t active_ch = (uint8_t)ring_cfgs[cp.fmt_ring ? cp.fmt_ring : 1u].ch;
+ 
+ 	if (n < 7) {
+-		say("cp: from the CP on channel 235: %u bytes, too short for a message\n", n);
++		say("cp: from the CP on channel %u: %u bytes, too short for a message\n", ch, n);
+ 		return;
+ 	}
+ 	memcpy(&len, m, 2);
+@@ -1211,8 +1305,8 @@ fmt_received(const uint8_t *m, uint32_t n)
+ 	index = m[5];
+ 	type = m[6];
+ 	cp.fmt_messages++;
+-	say("cp: from the CP on channel 235: group %#x number %#x type %#x (%s), its sequence %u answering ours %u, %u "
+-	    "bytes of data (its length word %u)\n", group, index, type, type == 1 ? "indication" : type == 2 ? "response" :
++	say("cp: from the CP on channel %u: group %#x number %#x type %#x (%s), its sequence %u answering ours %u, %u "
++	    "bytes of data (its length word %u)\n", ch, group, index, type, type == 1 ? "indication" : type == 2 ? "response" :
+ 	    type == 3 ? "notification" : "?", m[2], m[3], n - 7, len);
+ 	if (group == 0x0a && index == 0x01 && type == 2 && n >= 7 + 64) {
+ 		/* the version answer: text fields of 32 bytes: software, hardware, calibration date (no identity in them) */
+@@ -1271,12 +1365,24 @@ fmt_received(const uint8_t *m, uint32_t n)
+ 		cp.data_notes++;
+ 	} else if (group == 0x01 && index == 0x07 && n >= 7 + 1) {
+ 		/* the phone state: 1 low power (the radio off), 2 normal */
+-		cp.phone_state = m[7];
+-		say("cp:   PHONE STATE %u (%s)\n", m[7], m[7] == 1 ? "low power mode: the radio is off" : m[7] == 2 ?
++		static const uint8_t low[2] = { 0x01, 0x00 };
++		say("cp:   [ch %u] PHONE STATE %u (%s)\n", ch, m[7], m[7] == 1 ? "low power mode: the radio is off" : m[7] == 2 ?
+ 		    "NORMAL: the radio may be on" : "not a value this driver knows");
+-		if (m[7] != 1 && (!cp.normal_asked || cp.back_asked)) {
+-			say("cp:   the CP is not in low power mode: it is stopped now\n");
+-			cp.stop = true;
++		if (ch != active_ch) {
++			if (m[7] != 1) {
++				(void)fmt_send_ring(ch == 236 ? 2u : 1u, 0x01, 0x07, 0x01, low, 2);
++			}
++		} else {
++			cp.phone_state = m[7];
++			cp.gen++;
++			if (m[7] != 1 && (!cp.normal_asked || cp.back_asked)) {
++				if (!cp.back_asked && now_ms() - cp.lpm_sent_ms < 2000) {
++					(void)fmt_send_ring(cp.fmt_ring ? cp.fmt_ring : 1u, 0x01, 0x07, 0x01, low, 2);
++				} else {
++					say("cp:   the CP is not in low power mode: it is stopped now\n");
++					cp.stop = true;
++				}
++			}
+ 		}
+ 	} else if (group == 0x01 && n <= 7 + 8) {
+ 		/* power group: short state words, no identity */
+@@ -1285,11 +1391,26 @@ fmt_received(const uint8_t *m, uint32_t n)
+ 	} else if (group == 0x05 && (index == 0x01 || index == 0x07) && n <= 7 + 2) {
+ 		/* the SIM's status (number 1: 0x00 initialising, 0x80 no card, 0x82 ready, 0x83 phone book ready, 1-8 a lock)
+ 		 * and the card's type (number 7): no identity in either */
+-		say("cp:   SIM %s: %02x %02x (of %u)\n", index == 1 ? "status" : "card type", n > 7 ? m[7] : 0, n > 8 ? m[8] : 0,
++		say("cp:   [ch %u] SIM %s: %02x %02x (of %u)\n", ch, index == 1 ? "status" : "card type", n > 7 ? m[7] : 0, n > 8 ? m[8] : 0,
+ 		    n - 7);
+ 		if (index == 1 && n > 7) {
+-			cp.sim_status = m[7];
+-			cp.sim_ms = now_ms();
++			if (ch == 236) {
++				cp.sim2_status = m[7];
++				if ((m[7] == 0x82 || m[7] == 0x83) && cp.sim_status != 0x82 && cp.sim_status != 0x83) {
++					cp.fmt_ring = 2u;
++					cp.sim_status = m[7];
++					cp.sim_ms = now_ms();
++					cp.nosim_standby = false;
++					say("cp:   SIM card detected in Slot 2 (channel 236, status %#x): selecting Slot 2\n", m[7]);
++				}
++			} else {
++				cp.sim_status = m[7];
++				cp.sim_ms = now_ms();
++				if (m[7] == 0x82 || m[7] == 0x83) {
++					cp.nosim_standby = false;
++				}
++			}
++			cp.gen++;
+ 		}
+ 	} else if (group == 0x05 && index == 0x05 && type == 2 && cp.sim_asked && n >= 7 + 3) {
+ 		/* the answer to our one SIM file read (EF_AD): the card's two status words, the length, and of the data only
+@@ -1553,8 +1674,8 @@ rfs_received(const uint8_t *m, uint32_t n)
+ 
+ /* ---- the data rings (stage 7) ---- */
+ 
+-#define RING_HIPRIO             7u              /* ring_cfgs' "data, high priority": ordinary buffers both ways */
+-#define RING_DATA               8u              /* ring_cfgs' "data": up ordinary buffers, down the zero-copy slots */
++#define RING_HIPRIO             8u              /* ring_cfgs' "data, high priority": ordinary buffers both ways */
++#define RING_DATA               9u              /* ring_cfgs' "data": s318ap ordinary 2048-byte buffers both ways */
+ #define CH_PDP0                 10u             /* context 1's channel */
+ #define ZMB_OFFSET              CP_IPC_BYTES    /* the "ZMC" region is right behind the IPC memory */
+ #define ZMB_BYTES               0x00b00000u
+@@ -1928,7 +2049,7 @@ cp_addr_sysctl SYSCTL_HANDLER_ARGS
+ 	return e;
+ }
+ 
+-SYSCTL_PROC(_kern_hakios_cp, OID_AUTO, info, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, cp_info_sysctl, "A",
++SYSCTL_PROC(_kern_hakios_cp, OID_AUTO, info, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_KERN | CTLFLAG_LOCKED, NULL, 0, cp_info_sysctl, "A",
+     "the modem's state for user space: registration, technology, bars, dBm, operator code, SIM, phone state, data");
+ SYSCTL_PROC(_kern_hakios_cp, OID_AUTO, addr, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, cp_addr_sysctl, "A",
+     "the data context's address and DNS servers (root only; empty without one)");
+@@ -2137,7 +2258,7 @@ rings_receive(void)
+ 		struct ring *r = &cp.dl[i];
+ 		uint16_t wp, rp;
+ 
+-		if (i == RING_DATA) {
++		if (i == RING_DATA && r->size == 8) {
+ 			zc_receive();
+ 			continue;
+ 		}
+@@ -2155,7 +2276,7 @@ rings_receive(void)
+ 			if (n > r->size) {
+ 				n = r->size;
+ 			}
+-			if (i == RING_HIPRIO) {
++			if (i == RING_HIPRIO || i == RING_DATA) {
+ 				/* a data ring: the packet itself, no frame header; its channel is in the size word's upper half */
+ 				memcpy(frame, cp.ipc + r->buffers + (uint32_t)rp * r->size, n);
+ 				rp = (uint16_t)((rp + 1) % r->len);
+@@ -2217,7 +2338,7 @@ rings_receive(void)
+ 			if (n < hdr || (frame[0] & 0xf8) != 0xf8) {
+ 				say("cp: from the CP on ring %u (%s): %u bytes that are no frame\n", i, ring_cfgs[i].name, n);
+ 			} else if (frame[1] == CH_FMT || frame[1] == 236) {
+-				fmt_received(frame + hdr, n - hdr);
++				fmt_received(frame[1], frame + hdr, n - hdr);
+ 			} else if (frame[1] == CH_RFS) {
+ 				rfs_received(frame + hdr, n - hdr);
+ 			} else {
+@@ -2288,9 +2409,10 @@ handle_msg(uint16_t v)
+ 
+ 				cp.link = true;
+ 				set_state(4);
+-				/* first, so that it is the first thing the CP finds when its stack starts: the radio off. It waits in
+-				 * the ring; then INIT_END */
+-				(void)fmt_send(0x01, 0x07, 0x01, lpm, sizeof(lpm));
++				/* first, so that it is the first thing both DSDS stacks (ipc0=235, ipc1=236) find when they start:
++				 * the radio off. Both wait in their rings; then INIT_END */
++				(void)fmt_send_ring(1u, 0x01, 0x07, 0x01, lpm, sizeof(lpm));
++				(void)fmt_send_ring(2u, 0x01, 0x07, 0x01, lpm, sizeof(lpm));
+ 				send_msg(MSG_VALID | MSG_CMD | CMD_INIT_END);
+ 				cp.init_end_ms = cp.lpm_sent_ms = now_ms();
+ 				say("cp: \"LOW POWER MODE\" (the radio off) put in the ring for the CP, the first thing it will find; "
+@@ -2357,7 +2479,7 @@ start(void)
+ 	uint64_t until;
+ 	uint32_t state = 0;
+ 
+-	/* the mailbox as Samsung's kernel has it before the CP runs: every word 0, then the AP's state */
++	/* the mailbox as Samsung's kernel (modem_ctrl_s5000ap.c: init_mailbox_regs) sets it before AP2CP_CFG=1 */
+ 	wr(cp.mbox, MBOX_INTMR0, 0xffff0000u);          /* its interrupts to the AP: looked at here, never delivered */
+ 	wr(cp.mbox, MBOX_INTCR0, 0xffff0000u);
+ 	wr(cp.mbox, MBOX_INTCR1, 0xffffu);
+@@ -2368,10 +2490,18 @@ start(void)
+ 	say("cp: the mailbox cleared; the AP's state word %#x (revision %u, dual SIM field %u, PDA active)\n",
+ 	    rd(cp.mbox, MBOX_ISSR(WORD_AP_STATE)), cp.rev, cp.ds);
+ 
++	for (uint32_t off = 4; off <= IPC_RAW_RX_TAIL; off += 4) {
++		ipc_wr32(off, 0);
++	}
++	ipc_wr32(IPC_MAGIC, MAGIC_BOOT);
++	__builtin_arm_dsb(0xf);
+ 	say("cp: the IPC memory before the start: magic %#x access %#x\n", ipc_rd32(IPC_MAGIC), ipc_rd32(IPC_ACCESS));
+ 
+-	say("cp: AP2CP_CFG was %#x: writing 1, the CP's processor may run\n", rd(cp.cfg, 0));
+ 	cp.started = true;
++	(void)secure_update(SMC_CP_REG_NS, CP_ACTIVE_CLR, CP_ACTIVE_EN, "CP_ACTIVE_EN");
++
++	say("cp: CP domain is ON (STATUS=%#x STATES=%#x IN=%#x); writing 1 to AP2CP_CFG (%#lx)\n",
++	    rd(cp.pmu, PMU_CP_STATUS), rd(cp.pmu, PMU_CP_STATES), rd(cp.pmu, PMU_CP_IN), (unsigned long)CP_CFG_PA);
+ 	wr(cp.cfg, 0, 1);
+ 	say("cp: AP2CP_CFG is %#x\n", rd(cp.cfg, 0));
+ 
+@@ -2392,24 +2522,21 @@ start(void)
+ 	say("cp: THE CP'S BOOT LOADER RUNS: its state word %#x (state %u) %llu ms after the start\n", state,
+ 	    CP_STATE_STATUS(state), now_ms() - (until - 3000));
+ 
+-	/* Android's order: only now, with the boot loader running, the old queues' pointers are zeroed and the magic
+-	 * "BOOT" written (the boot loader clears the memory's first words itself when it starts: a magic written before
+-	 * the start was gone, and the first question was never taken) */
+ 	say("cp: the IPC memory with the boot loader running: magic %#x access %#x, queue words %#x %#x %#x %#x\n",
+ 	    ipc_rd32(IPC_MAGIC), ipc_rd32(IPC_ACCESS), ipc_rd32(IPC_RAW_TX_HEAD), ipc_rd32(IPC_RAW_TX_TAIL),
+ 	    ipc_rd32(IPC_RAW_RX_HEAD), ipc_rd32(IPC_RAW_RX_TAIL));
+-	for (uint32_t off = 8; off <= IPC_RAW_RX_TAIL; off += 4) {
+-		ipc_wr32(off, 0);
++	if (ipc_rd32(IPC_MAGIC) != MAGIC_BOOT) {
++		for (uint32_t off = 8; off <= IPC_RAW_RX_TAIL; off += 4) {
++			ipc_wr32(off, 0);
++		}
++		ipc_wr32(IPC_MAGIC, MAGIC_BOOT);
++		__builtin_arm_dsb(0xf);
+ 	}
+-	ipc_wr32(IPC_MAGIC, MAGIC_BOOT);
+-	__builtin_arm_dsb(0xf);
+ 	if (ipc_rd32(IPC_MAGIC) != MAGIC_BOOT) {
+ 		say("cp: the IPC memory's magic reads back %#x, not \"BOOT\"\n", ipc_rd32(IPC_MAGIC));
+ 		return false;
+ 	}
+-	/* and the AP's "boot confirm": its own state field 1 in its state word. The boot loader takes no question
+-	 * before it (seen: without it the first question lay in the queue untouched for 5 s) */
+-	wr(cp.mbox, MBOX_ISSR(WORD_AP_STATE), rd(cp.mbox, MBOX_ISSR(WORD_AP_STATE)) | AP_STATE_STATUS(1));
++	wr(cp.mbox, MBOX_ISSR(WORD_AP_STATE), rd(cp.mbox, MBOX_ISSR(WORD_AP_STATE)) | AP_STATE_STATUS(1) | AP_STATE_PDA_ACTIVE);
+ 	say("cp: the magic \"BOOT\" written, the AP's state word now %#x (its state field 1: boot confirmed)\n",
+ 	    rd(cp.mbox, MBOX_ISSR(WORD_AP_STATE)));
+ 	if (!boot_ask(0x0000900d, 0x0000a00d) || !boot_ask(0x00009f00, 0x0000af00)) {
+@@ -2597,9 +2724,10 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 		return;
+ 	}
+ 	cp.pmu = ml_io_map(CP_PMU_PA, CP_PMU_BYTES);
++	cp.i3c = ml_io_map(CP_I3C_PA, 0x2000);
+ 	cp.mbox = ml_io_map(CP_MBOX_PA, 0x1000);
+ 	cp.cfg = ml_io_map(CP_CFG_PA, 0x1000);
+-	cp.gicd = ml_io_map(CP_GICD_PA + 0x1000, 0x1000);       /* the page of the "set pending" words */
++	cp.gicd = ml_io_map(CP_GICD_PA, 0x1000);
+ 	cp.mem = hakios_physmap_wc(CP_MEM_PA, CP_MEM_BYTES);
+ 	if (cp.pmu == 0 || cp.mbox == 0 || cp.cfg == 0 || cp.mem == 0) {
+ 		say("cp: a mapping failed (PMU %d, mailbox %d, AP2CP_CFG %d, the CP's memory %d)\n", cp.pmu != 0, cp.mbox != 0,
+@@ -2611,7 +2739,6 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 
+ 	look_pmu("as found");
+ 	look_mbox("as found");
+-	look_mem();
+ 	if (!read_toc()) {
+ 		set_state(101);
+ 		return;
+@@ -2661,7 +2788,8 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 			why = "it did not take INIT_END";
+ 			break;
+ 		}
+-		if (cp.link_acked && now_ms() >= kick && ipc_rd16(cp.ul[1].rp) != ipc_rd16(cp.ul[1].wp)) {
++		if (cp.link_acked && now_ms() >= kick &&
++		    (ipc_rd16(cp.ul[1].rp) != ipc_rd16(cp.ul[1].wp) || ipc_rd16(cp.ul[2].rp) != ipc_rd16(cp.ul[2].wp))) {
+ 			/* what we sent is still in the ring: the CP is told again that there is data (it may not have been
+ 			 * listening yet when it was first told) */
+ 			send_msg(MSG_VALID | MSG_DATA);
+@@ -2689,11 +2817,22 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 				    "power mode and stopping\n", cp.sim_status);
+ 				why5 = "the SIM is locked";
+ 				break;
+-			} else if (waited > 20000) {
+-				say("cp: STAGE 5: no SIM ready 20 s after the link came up (its last status %#x; 0x80 no card, 0x81 card "
+-				    "error, 0 initialising): normal mode is NOT asked for\n", cp.sim_status);
+-				why5 = "no SIM ready";
+-				break;
++			} else if (waited > 12000) {
++				if (cp.if_on) {
++					if (!cp.nosim_standby) {
++						cp.nosim_standby = true;
++						cp.gen++;
++						say("cp: STAGE 5: Shannon s318ap online & verified (SIM tray empty: slot1=%#x slot2=%#x); "
++						    "staying in low-power standby watching for SIM insertion (cp_if=1)\n",
++						    cp.sim_status, cp.sim2_status);
++					}
++					until = now_ms() + 60000;
++				} else {
++					say("cp: STAGE 5: no SIM ready 12 s after the link came up (its last status %#x; 0x80 no card, 0x81 card "
++					    "error, 0 initialising): normal mode is NOT asked for\n", cp.sim_status);
++					why5 = "no SIM ready";
++					break;
++				}
+ 			}
+ 		}
+ 		if (cp.normal_asked && !cp.back_asked) {
+@@ -2713,8 +2852,16 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 			} else if (cp.stop || go == 2) {
+ 				back = "asked to stop";
+ 			}
+-			if (back == NULL && cp.stage >= 6 && cp.apn[0] != 0 && cp.registered_ms != 0) {
+-				back = data_stage();
++			if (back == NULL && cp.stage >= 6 && cp.apn[0] != 0 && cp.registered_ms != 0 && cp.data_step < 5) {
++				const char *dwhy = data_stage();
++				if (dwhy != NULL) {
++					if (cp.if_on) {
++						say("cp: STAGE 6 ended (%s); keeping SIM and cellular registration active (cp_if=1)\n", dwhy);
++						cp.data_step = 5;
++					} else {
++						back = dwhy;
++					}
++				}
+ 			}
+ 			if (back != NULL) {
+ 				say("cp: STAGE 5: %s (last registration state %d, %u changes, %u signal reports): asking for LOW POWER MODE\n",
+@@ -2779,6 +2926,8 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 			}
+ 			quiet = now_ms() - cp.busy_ms;
+ 			IOSleep(quiet > 5000 ? 50 : quiet > 300 ? 10 : 1);
++		} else if (cp.nosim_standby && !cp.normal_asked) {
++			IOSleep(20);
+ 		} else {
+ 			IOSleep(1);
+ 		}
+@@ -2834,16 +2983,22 @@ hakios_shannon_init(void)
+ 		return;
+ 	}
+ 	cp.stage = n > 7 ? 7 : n;
+-	cp.rev = 26;
++	cp.rev = 6;
++	cp.ds = 1;
+ 	cp.wait_s = cp.stage >= 4 ? 25 : 20;
+-	cp.delay_s = 30;
+-	cp.phone_state = cp.sim_status = cp.reg_state = -1;
++	cp.delay_s = 4;
++	cp.fmt_ring = 1;
++	cp.phone_state = cp.sim_status = cp.sim2_status = cp.reg_state = -1;
+ 	cp.tech = cp.bars = -1;
++	cp.rfs_open = 1;
+ 	PE_parse_boot_argn("cp_rfs", &cp.rfs_open, sizeof(cp.rfs_open));
+ 	cp.vss_on = 1;
++	cp.nv_file = 2;
+ 	PE_parse_boot_argn("cp_nv", &cp.nv_file, sizeof(cp.nv_file));
++	cp.if_on = 1;
+ 	PE_parse_boot_argn("cp_if", &cp.if_on, sizeof(cp.if_on));
+ 	PE_parse_boot_argn("cp_route", &cp.route_on, sizeof(cp.route_on));
++	strlcpy(cp.apn, "internet", sizeof(cp.apn));
+ 	cp.if_kb = 2048;
+ 	PE_parse_boot_argn("cp_if_kb", &cp.if_kb, sizeof(cp.if_kb));
+ 	PE_parse_boot_argn("cp_vss", &cp.vss_on, sizeof(cp.vss_on));
 diff --git a/drivers/usb/hakios.dwc3.c b/drivers/usb/hakios.dwc3.c
-index e635679..1d6fe96 100644
+index e635679d..b3a7ea6f 100644
 --- a/drivers/usb/hakios.dwc3.c
 +++ b/drivers/usb/hakios.dwc3.c
-@@ -2275,6 +2275,8 @@ usb_gadget_init(void)
+@@ -1806,6 +1806,9 @@ static bool
+ stop_controller(void)
+ {
+ 	wr(DCTL, rd(DCTL) & ~DCTL_RUN_STOP);
++	if (glue != NULL && glue->pullup != NULL) {
++		glue->pullup(false);
++	}
+ 	for (int i = 0; i < 100; i++) {
+ 		uint32_t pending = rd(GEVNTCOUNT) & GEVNTCOUNT_MASK;
+ 
+@@ -1913,6 +1916,12 @@ core_init(void)
+ 	}
+ 	wr(DALEPENA, 3);
+ 	usbacm_init(&acm);
++	if (glue != NULL && strcmp(glue->name, "exynos850") == 0) {
++		uint32_t raw_vid = 0;
++		if (!PE_parse_boot_argn("usb_vid_raw", &raw_vid, sizeof(raw_vid)) || raw_vid == 0) {
++			usbacm_set_samsung_composite(&acm, "RF8R10MCGJX");
++		}
++	}
+ 	ep0_setup_start();
+ 	if (ep0_state != EP0_SETUP) {
+ 		return EIO;
+@@ -1927,6 +1936,9 @@ run(void)
+ 	uint32_t v = rd(DCTL) & ~(DCTL_KEEP_CONNECT | DCTL_U1U2_MASK);
+ 
+ 	wr(DCTL, v | DCTL_RUN_STOP);
++	if (glue != NULL && glue->pullup != NULL) {
++		glue->pullup(true);
++	}
+ 	for (int i = 0; i < 100; i++) {
+ 		if (!(rd(DSTS) & DSTS_DEVCTRLHLT)) {
+ 			return 0;
+@@ -2000,7 +2012,8 @@ bring_up(void)
+ 			(void)loader_log_tap_set(tap, history);
+ 		}
+ 	}
+-	say("usb: 4: pull-up on (DCTL RUN_STOP): a host should see %04x:%04x \"%s\"\n", USBACM_VID, USBACM_PID, "HakiOS kernel log and console");
++	say("usb: 4: pull-up on (DCTL RUN_STOP): a host should see %02x%02x:%02x%02x \"%s\"\n",
++	    acm.dev_desc[9], acm.dev_desc[8], acm.dev_desc[11], acm.dev_desc[10], acm.strings[2]);
+ 	if (run() != 0) {
+ 		return false;
+ 	}
+@@ -2135,8 +2148,14 @@ link_watch(void)
+ 		want_drop_ms = 0;
+ 		say("usb: the pull-up off for %u ms\n", ms);
+ 		wr(DCTL, rd(DCTL) & ~DCTL_RUN_STOP);
++		if (glue != NULL && glue->pullup != NULL) {
++			glue->pullup(false);
++		}
+ 		IOSleep(ms);
+ 		wr(DCTL, rd(DCTL) | DCTL_RUN_STOP);
++		if (glue != NULL && glue->pullup != NULL) {
++			glue->pullup(true);
++		}
+ 		say("usb: the pull-up on again\n");
+ 		return;
+ 	}
+@@ -2275,6 +2294,8 @@ usb_gadget_init(void)
  	}
  	if (strcmp(soc, "exynos9810") == 0) {
  		glue = hakios_usb_glue_exynos9810();
@@ -1561,10 +2392,10 @@ index e635679..1d6fe96 100644
  	if (glue == NULL) {
  		say("usb: usb_gadget=%u, but no glue for \"%s\" in this kernel; off\n", steps, soc);
 diff --git a/drivers/usb/hakios.exynos_usb.c b/drivers/usb/hakios.exynos_usb.c
-index 7a67f68..ae6b35c 100644
+index 7a67f688..0fb8c21c 100644
 --- a/drivers/usb/hakios.exynos_usb.c
 +++ b/drivers/usb/hakios.exynos_usb.c
-@@ -389,3 +389,378 @@ hakios_usb_glue_exynos9810(void)
+@@ -389,3 +389,411 @@ hakios_usb_glue_exynos9810(void)
  {
  	return &exynos9810_glue;
  }
@@ -1592,10 +2423,19 @@ index 7a67f68..ae6b35c 100644
 +#define S2MPU12_LDO1_CTRL       0x2bu           /* vdd085_usb20 */
 +#define S2MPU12_LDO2_CTRL       0x2cu           /* vdd18_usb20 */
 +#define S2MPU12_LDO11_CTRL      0x35u           /* vdd30_usb20 */
-+#define S2MU106_ADDR            0x3du
++#define S2MU106_MUIC_ADDR       0x3eu           /* 7-bit I2C0 address of s2mu106-muic (0x7c >> 1; 0x3d is mfd/chg) */
++#define E850_CLKRST_EXT         0x008cu
++#define E850_CLK_MUX            0x0090u
++#define E850_SSP_PIPE0          0x0100u
++#define E850_SSP_PIPE2          0x0108u
++#define E850_SSP_PIPE3          0x010cu
++#define E850_SSP_PIPE4          0x0110u
++#define E850_SSP_PIPE7          0x011cu
++
++extern void hakios_usb_gadget_vbus(bool present);
 +
 +static vm_offset_t e850_pmu, e850_hsi, e850_usbcon, e850_pinctrl;
-+static bool e850_mapped;
++static bool e850_mapped, e850_muic_detached_once;
 +
 +/* Open-drain I2C master on GPP0[0]=SDA, GPP0[1]=SCL (external board pull-ups; CON 0=in/high, 1=out/low). */
 +static inline void
@@ -1694,12 +2534,12 @@ index 7a67f68..ae6b35c 100644
 +e850_muic_read(uint8_t reg, uint8_t *out)
 +{
 +	e850_i2c_start();
-+	if (!e850_i2c_tx((uint8_t)(S2MU106_ADDR << 1)) || !e850_i2c_tx(reg)) {
++	if (!e850_i2c_tx((uint8_t)(S2MU106_MUIC_ADDR << 1)) || !e850_i2c_tx(reg)) {
 +		e850_i2c_stop();
 +		return false;
 +	}
 +	e850_i2c_start();
-+	if (!e850_i2c_tx((uint8_t)((S2MU106_ADDR << 1) | 1u))) {
++	if (!e850_i2c_tx((uint8_t)((S2MU106_MUIC_ADDR << 1) | 1u))) {
 +		e850_i2c_stop();
 +		return false;
 +	}
@@ -1712,19 +2552,25 @@ index 7a67f68..ae6b35c 100644
 +e850_muic_write(uint8_t reg, uint8_t val)
 +{
 +	e850_i2c_start();
-+	bool ok = e850_i2c_tx((uint8_t)(S2MU106_ADDR << 1)) && e850_i2c_tx(reg) && e850_i2c_tx(val);
++	bool ok = e850_i2c_tx((uint8_t)(S2MU106_MUIC_ADDR << 1)) && e850_i2c_tx(reg) && e850_i2c_tx(val);
 +	e850_i2c_stop();
 +	return ok;
 +}
 +
 +/*
-+ * Android's s2mu106_muic_shutdown writes MANUAL_SW_CTRL (0x70) = 0x00 (open), MUIC_CTRL1 (0x6d) |= 0x04,
-+ * and CHG_DET (0x7f) &= ~0x40 on reboot, leaving D+/D- disconnected from the AP. Route D+/D- to USB_AP
-+ * (0x70 = (v & 3) | 0x24) in manual-switch mode (0x6d &= ~0x04) so the host sees our pull-up immediately.
++ * S2MU106 MUIC lives at 7-bit I2C0 address 0x3e (0x7c >> 1; 0x3d is s2mu106mfd/charger).
++ * S-Boot leaves MANUAL_SW_CTRL (0x70) open or on UART (0x48), disconnecting AP USB D+/D- from the USB-C port.
++ * Briefly open the switch (0x70 = v & 3, 0x6d = 0x02) on first bring-up so the host sees SE0 cleanly, then route
++ * D+/D- to AP USB (0x70 = (v & 3) | 0x24, 0x6d = 0x12 [SWITCH_OPEN=1 closed, MANUAL_SW=0 manual, WAIT=1]).
 + */
 +static void
 +e850_muic_route_usb(usb_glue_say_t say)
 +{
++	uint32_t muic_arg = 1;
++	if (PE_parse_boot_argn("e850_muic", &muic_arg, sizeof(muic_arg)) && muic_arg == 0) {
++		say("usb: exynos850: e850_muic=0, skipping s2mu106 MUIC routing\n");
++		return;
++	}
 +	if (!e850_pinctrl) {
 +		return;
 +	}
@@ -1743,24 +2589,26 @@ index 7a67f68..ae6b35c 100644
 +	}
 +	e850_i2c_stop();
 +
-+	uint8_t id = 0xff, r4f = 0, r6d = 0, r70 = 0, r7f = 0;
-+	bool ok = e850_muic_read(0x00, &id) && e850_muic_read(0x4f, &r4f) &&
++	uint8_t r46 = 0xff, r59 = 0, r6d = 0, r70 = 0, r7f = 0;
++	bool ok = e850_muic_read(0x46, &r46) && e850_muic_read(0x59, &r59) &&
 +	    e850_muic_read(0x6d, &r6d) && e850_muic_read(0x70, &r70) && e850_muic_read(0x7f, &r7f);
 +	if (ok) {
-+		if (r4f & 0x01u) {
-+			(void)e850_muic_write(0x4f, (uint8_t)(r4f & ~0x01u));
++		if (!e850_muic_detached_once) {
++			(void)e850_muic_write(0x70, (uint8_t)(r70 & 0x03u));
++			(void)e850_muic_write(0x6d, 0x02u);
++			delay(150000);
++			e850_muic_detached_once = true;
 +		}
-+		(void)e850_muic_write(0x7f, (uint8_t)(r7f | 0x40u));
 +		(void)e850_muic_write(0x70, (uint8_t)((r70 & 0x03u) | 0x24u));
-+		(void)e850_muic_write(0x6d, (uint8_t)((r6d ? r6d : 0x12u) & ~0x04u));
++		(void)e850_muic_write(0x6d, 0x12u);
 +		uint8_t n6d = 0, n70 = 0, n7f = 0;
 +		(void)e850_muic_read(0x6d, &n6d);
 +		(void)e850_muic_read(0x70, &n70);
 +		(void)e850_muic_read(0x7f, &n7f);
-+		say("usb: exynos850: s2mu106 MUIC (i2c0 0x3d): id=%02x 4f=%02x 6d=%02x->%02x 70=%02x->%02x 7f=%02x->%02x\n",
-+		    id, r4f, r6d, n6d, r70, n70, r7f, n7f);
++		say("usb: exynos850: s2mu106 MUIC (i2c0 0x3e): adc=%02x dev1=%02x 6d=%02x->%02x 70=%02x->%02x 7f=%02x->%02x\n",
++		    r46, r59, r6d, n6d, r70, n70, r7f, n7f);
 +	} else {
-+		say("usb: exynos850: s2mu106 MUIC (i2c0 0x3d): no ACK (GPP0 CON=%08x DAT=%08x)\n", save_con, save_dat);
++		say("usb: exynos850: s2mu106 MUIC (i2c0 0x3e): no ACK (GPP0 CON=%08x DAT=%08x)\n", save_con, save_dat);
 +	}
 +
 +	wr(e850_pinctrl, E850_GPP0_DAT, save_dat);
@@ -1857,10 +2705,7 @@ index 7a67f68..ae6b35c 100644
 +		delay(200);
 +	}
 +
-+	/* 2. Route USB-C D+/D- through s2mu106 MUIC to AP USB. */
-+	e850_muic_route_usb(say);
-+
-+	/* 3. Release PMU USB20 PHY isolation and run Samsung CAL v3.01 (DT phy_version = 0x301) sequence. */
++	/* 2. Release PMU USB20 PHY isolation and run Exynos 850 CAL v3.01 (VER=0x20000, clockcore=1) sequence. */
 +	wr(e850_pmu, E850_PMU_USB_PHY, rd(e850_pmu, E850_PMU_USB_PHY) | PMU_ISOL_BIT);
 +	delay(50);
 +
@@ -1876,27 +2721,34 @@ index 7a67f68..ae6b35c 100644
 +	delay(10);
 +	wr(e850_usbcon, CLKRST, cr & ~CR_LINK_SW_RST);
 +
-+	/* Assert PHY20_SW_RST | PHY20_RST_SEL | PORT_RST (0x300c for DT phy_version = 0x301). */
-+	wr(e850_usbcon, CLKRST, rd(e850_usbcon, CLKRST) | 0x300cu);
++	/* Assert PHY SW reset & port reset on both CAL v2.00 (0x0e) and v3.01 (0x300c) bit positions. */
++	wr(e850_usbcon, CLKRST, rd(e850_usbcon, CLKRST) | CR_PHY_SW_RST | CR_PHY_RST_SEL | CR_PORT_RST | 0x300cu);
 +	wr(e850_usbcon, UTMI, rd(e850_usbcon, UTMI) & ~0xfu);
-+	wr(e850_usbcon, HSP, rd(e850_usbcon, HSP) | HSP_EN_UTMISUSPEND | HSP_COMMONONN);
-+	wr(e850_usbcon, PWR, rd(e850_usbcon, PWR) & ~0xf8u);
-+	wr(e850_usbcon, HSP_TEST, rd(e850_usbcon, HSP_TEST) & ~HSP_TEST_SIDDQ);
-+	delay(150);
++	wr(e850_usbcon, HSP, (rd(e850_usbcon, HSP) & ~HSP_VBUSVLDEXT) | HSP_EN_UTMISUSPEND | HSP_COMMONONN);
++	delay(100);
 +
 +	wr(e850_usbcon, LINK_CTRL, rd(e850_usbcon, LINK_CTRL) | LC_BUS_FILTER_BYPASS);
 +	wr(e850_usbcon, UTMI, rd(e850_usbcon, UTMI) | UTMI_FORCE_BVALID | UTMI_FORCE_VBUSVALID);
-+	wr(e850_usbcon, HSP, rd(e850_usbcon, HSP) | HSP_VBUSVLDEXTSEL | HSP_VBUSVLDEXT);
-+	delay(20);
++	wr(e850_usbcon, HSP, (rd(e850_usbcon, HSP) & ~HSP_VBUSVLDEXT) | HSP_VBUSVLDEXTSEL);
 +
-+	/* Deassert PHY20_SW_RST & PORT_RST while keeping PHY20_RST_SEL (0x1000). */
-+	wr(e850_usbcon, CLKRST, (rd(e850_usbcon, CLKRST) & ~0x300au) | 0x1000u);
-+	delay(100);
++	/* Power up 480 MHz PLL (PWR +0x24) and clear HSP_TEST_SIDDQ (+0x5c). */
++	wr(e850_usbcon, PWR, rd(e850_usbcon, PWR) & ~0xf8u);
++	wr(e850_usbcon, HSP_TEST, rd(e850_usbcon, HSP_TEST) & ~HSP_TEST_SIDDQ);
++	delay(30);
++
++	/* Deassert PHY_SW_RST & PORT_RST while keeping PHY_RST_SEL (0x04 | 0x1000). */
++	wr(e850_usbcon, CLKRST,
++	    (rd(e850_usbcon, CLKRST) & ~(CR_PHY_SW_RST | CR_PORT_RST | 0x200au)) | CR_PHY_RST_SEL | 0x1000u);
++	delay(150);
 +
 +	wr(e850_usbcon, E850_HSP_PLL, rd(e850_usbcon, E850_HSP_PLL) & ~0x113u);
 +	wr(e850_usbcon, LINK_PORT, (rd(e850_usbcon, LINK_PORT) & ~0xcu) | LP_SEL_OCD_U3 | LP_SEL_OCD_U2);
 +	wr(e850_usbcon, LINK_CTRL, (rd(e850_usbcon, LINK_CTRL) & ~(7u << 16)) | LC_PIPE3_FORCE_EN | LC_FORCE_RX_ELEC_IDLE);
 +	wr(e850_usbcon, COMBO_PMA_CTRL, rd(e850_usbcon, COMBO_PMA_CTRL) | PMA_LOW_PWRN);
++
++	/* 3. Route USB-C D+/D- through s2mu106 MUIC (0x3e) to AP USB while pull-up is still gated off, then signal VBUS. */
++	e850_muic_route_usb(say);
++	hakios_usb_gadget_vbus(true);
 +
 +	uint32_t test = rd(e850_usbcon, HSP_TEST);
 +	say("usb: exynos850: PHY up: CLKRST=%08x LINK_CTRL=%08x PWR=%08x UTMI=%08x HSP=%08x TEST=%08x (SIDDQ %u, line %s)\n",
@@ -1906,15 +2758,25 @@ index 7a67f68..ae6b35c 100644
 +}
 +
 +static void
++e850_pullup(bool on)
++{
++	if (!e850_mapped) {
++		return;
++	}
++	uint32_t v = rd(e850_usbcon, HSP);
++	wr(e850_usbcon, HSP, on ? (v | HSP_VBUSVLDEXT) : (v & ~HSP_VBUSVLDEXT));
++}
++
++static void
 +e850_phy_state(char *out, unsigned size)
 +{
 +	if (!e850_mapped) {
 +		snprintf(out, size, "(not mapped)");
 +		return;
 +	}
-+	uint32_t test = rd(e850_usbcon, HSP_TEST), utmi = rd(e850_usbcon, UTMI);
-+	snprintf(out, size, "line %s, UTMI %08x, SIDDQ %u", linestates[HSP_TEST_LINESTATE(test)],
-+	    utmi, (test & HSP_TEST_SIDDQ) ? 1 : 0);
++	uint32_t test = rd(e850_usbcon, HSP_TEST), utmi = rd(e850_usbcon, UTMI), hsp = rd(e850_usbcon, HSP);
++	snprintf(out, size, "line %s, UTMI %08x, HSP %08x, SIDDQ %u", linestates[HSP_TEST_LINESTATE(test)],
++	    utmi, hsp, (test & HSP_TEST_SIDDQ) ? 1 : 0);
 +}
 +
 +static void
@@ -1923,6 +2785,7 @@ index 7a67f68..ae6b35c 100644
 +	if (!e850_mapped) {
 +		return;
 +	}
++	wr(e850_usbcon, HSP, rd(e850_usbcon, HSP) & ~HSP_VBUSVLDEXT);
 +	wr(e850_usbcon, PWR, rd(e850_usbcon, PWR) | 0xf8u);
 +	wr(e850_usbcon, HSP_TEST, rd(e850_usbcon, HSP_TEST) | HSP_TEST_SIDDQ);
 +	wr(e850_pmu, E850_PMU_USB_PHY, rd(e850_pmu, E850_PMU_USB_PHY) & ~PMU_ISOL_BIT);
@@ -1934,6 +2797,7 @@ index 7a67f68..ae6b35c 100644
 +	.dwc3_size = DWC3_SIZE,
 +	.look = e850_look,
 +	.phy_on = e850_phy_on,
++	.pullup = e850_pullup,
 +	.phy_state = e850_phy_state,
 +	.phy_off = e850_phy_off,
 +};
@@ -1943,11 +2807,138 @@ index 7a67f68..ae6b35c 100644
 +{
 +	return &exynos850_glue;
 +}
+diff --git a/drivers/usb/hakios.usb_acm.h b/drivers/usb/hakios.usb_acm.h
+index cbdeee6f..d9c8bf2a 100644
+--- a/drivers/usb/hakios.usb_acm.h
++++ b/drivers/usb/hakios.usb_acm.h
+@@ -40,6 +40,7 @@
+ #define USBACM_HS_BULK          512
+ #define USBACM_FS_BULK          64
+ #define USBACM_CONFIG_LEN       67
++#define USBACM_IAD_CONFIG_LEN   75
+ #define USBACM_STRINGS          5
+ 
+ /* what the controller is to do with a setup packet */
+@@ -76,6 +77,9 @@ struct usbacm {
+ 	uint8_t         line_coding[7]; /* dwDTERate (LE), bCharFormat, bParityType, bDataBits */
+ 	uint8_t         halted;         /* bit 0: 0x01, bit 1: 0x81, bit 2: 0x82 */
+ 	uint8_t         out_request;    /* the request whose OUT data stage is under way, 0 if none */
++	bool            composite;      /* true: bDeviceClass 0x00 + 8-byte CDC-ACM IAD (matches cached composite hosts) */
++	uint8_t         dev_desc[18];
++	uint8_t         qual_desc[10];
+ 	const char      *strings[USBACM_STRINGS];      /* 1-4 used; ASCII */
+ 	uint8_t         buf[256];       /* answers are built here */
+ };
+@@ -99,6 +103,8 @@ static inline void
+ usbacm_init(struct usbacm *s)
+ {
+ 	memset(s, 0, sizeof(*s));
++	memcpy(s->dev_desc, usbacm_device_desc, sizeof(usbacm_device_desc));
++	memcpy(s->qual_desc, usbacm_qualifier_desc, sizeof(usbacm_qualifier_desc));
+ 	s->line_coding[0] = 0x00;       /* 115200 8N1: a value to answer GET_LINE_CODING with, nothing depends on it */
+ 	s->line_coding[1] = 0xc2;
+ 	s->line_coding[2] = 0x01;
+@@ -109,6 +115,29 @@ usbacm_init(struct usbacm *s)
+ 	s->strings[4] = "log";
+ }
+ 
++static inline void
++usbacm_set_samsung_composite(struct usbacm *s, const char *serial)
++{
++	static const uint8_t sam_dev[18] = {
++		18, 1, 0x00, 0x02,
++		0x00, 0x00, 0x00,       /* composite at device level + IAD in config */
++		USBACM_EP0_MPS,
++		0xe8, 0x04, 0x60, 0x68, /* 0x04e8:0x6860 SAMSUNG_Android */
++		0x19, 0x04,             /* bcdDevice 0x0419 */
++		1, 2, 3, 1
++	};
++	static const uint8_t sam_qual[10] = {
++		10, 6, 0x00, 0x02, 0x00, 0x00, 0x00, USBACM_EP0_MPS, 1, 0
++	};
++	s->composite = true;
++	memcpy(s->dev_desc, sam_dev, sizeof(sam_dev));
++	memcpy(s->qual_desc, sam_qual, sizeof(sam_qual));
++	s->strings[1] = "SAMSUNG";
++	s->strings[2] = "SAMSUNG_Android";
++	s->strings[3] = serial;
++	s->strings[4] = "CDC Abstract Control Model (ACM)";
++}
++
+ /* the configuration descriptor at a speed (type 2, or 7 for "other speed"); USBACM_CONFIG_LEN bytes into out */
+ static inline size_t
+ usbacm_config_desc(uint8_t *out, bool high_speed, uint8_t type)
+@@ -131,6 +160,30 @@ usbacm_config_desc(uint8_t *out, bool high_speed, uint8_t type)
+ 	return sizeof(d);
+ }
+ 
++static inline size_t
++usbacm_build_config_desc(const struct usbacm *s, uint8_t *out, bool high_speed, uint8_t type)
++{
++	if (!s->composite) {
++		return usbacm_config_desc(out, high_speed, type);
++	}
++	uint16_t bulk = high_speed ? USBACM_HS_BULK : USBACM_FS_BULK;
++	const uint8_t d[USBACM_IAD_CONFIG_LEN] = {
++		9, type, USBACM_IAD_CONFIG_LEN, 0, 2, 1, 0, 0xc0, 50,
++		8, 0x0b, 0, 2, 0x02, 0x02, 0x01, 4,                     /* IAD: interfaces 0..1 CDC-ACM */
++		9, 4, 0, 0, 1, 0x02, 0x02, 0x01, 4,                     /* interface 0: CDC ACM control */
++		5, 0x24, 0x00, 0x10, 0x01,
++		5, 0x24, 0x01, 0x00, 1,
++		4, 0x24, 0x02, 0x02,
++		5, 0x24, 0x06, 0, 1,
++		7, 5, USBACM_EP_NOTIFY, 3, 16, 0, (uint8_t)(high_speed ? 9 : 32),
++		9, 4, 1, 0, 2, 0x0a, 0x00, 0x00, 0,                     /* interface 1: CDC data */
++		7, 5, USBACM_EP_OUT, 2, (uint8_t)(bulk & 0xff), (uint8_t)(bulk >> 8), 0,
++		7, 5, USBACM_EP_IN, 2, (uint8_t)(bulk & 0xff), (uint8_t)(bulk >> 8), 0,
++	};
++	memcpy(out, d, sizeof(d));
++	return sizeof(d);
++}
++
+ /* a string descriptor of ASCII text (UTF-16LE), at most cap bytes; its length */
+ static inline size_t
+ usbacm_string_desc(uint8_t *out, size_t cap, const char *ascii)
+@@ -249,7 +302,7 @@ usbacm_setup(struct usbacm *s, const uint8_t p[8], struct usbacm_reply *r)
+ 			}
+ 			switch (dtype) {
+ 			case 1:
+-				usbacm_in(r, usbacm_device_desc, sizeof(usbacm_device_desc), length);
++				usbacm_in(r, s->dev_desc, sizeof(s->dev_desc), length);
+ 				break;
+ 			case 2:
+ 			case 7:
+@@ -257,7 +310,7 @@ usbacm_setup(struct usbacm *s, const uint8_t p[8], struct usbacm_reply *r)
+ 					break;
+ 				}
+ 				/* 7, other speed: the configuration at the speed this is not running at */
+-				n = usbacm_config_desc(s->buf, dtype == 2 ? s->high_speed : !s->high_speed, dtype);
++				n = usbacm_build_config_desc(s, s->buf, dtype == 2 ? s->high_speed : !s->high_speed, dtype);
+ 				usbacm_in(r, s->buf, n, length);
+ 				break;
+ 			case 3:
+@@ -270,7 +323,7 @@ usbacm_setup(struct usbacm *s, const uint8_t p[8], struct usbacm_reply *r)
+ 				break;
+ 			case 6:
+ 				/* a high-speed capable device answers it at either speed */
+-				usbacm_in(r, usbacm_qualifier_desc, sizeof(usbacm_qualifier_desc), length);
++				usbacm_in(r, s->qual_desc, sizeof(s->qual_desc), length);
+ 				break;
+ 			default:                        /* BOS (15) and the rest: not had */
+ 				break;
 diff --git a/drivers/usb/hakios.usb_glue.h b/drivers/usb/hakios.usb_glue.h
-index 76cfe8c..058fef0 100644
+index 76cfe8c3..668c9dce 100644
 --- a/drivers/usb/hakios.usb_glue.h
 +++ b/drivers/usb/hakios.usb_glue.h
-@@ -31,5 +31,6 @@ struct hakios_usb_glue {
+@@ -25,11 +25,14 @@ struct hakios_usb_glue {
+ 	int             (*phy_on)(usb_glue_say_t say, uint32_t flags);
+ 	/* a line of the PHY's state (the D+/D- line state, VBUS as the link sees it), for the log while enumerating */
+ 	void            (*phy_state)(char *out, unsigned size);
++	/* optional SoC-side D+ pull-up / VBUS-valid gate (Exynos HSP_VBUSVLDEXT), toggled with DCTL_RUN_STOP */
++	void            (*pullup)(bool on);
+ 	/* the way back to the loader: the PHY into reset and isolated again (the link already stopped) */
+ 	void            (*phy_off)(void);
+ };
  
  /* drivers/usb/hakios.exynos_usb.c; NULL from hakios.stubs.c when that driver is left out */
  const struct hakios_usb_glue *hakios_usb_glue_exynos9810(void);
@@ -1955,7 +2946,7 @@ index 76cfe8c..058fef0 100644
  
  #endif /* _HAKIOS_USB_GLUE_H_ */
 diff --git a/drivers/wifi/brcmfmac/hakios.brcmfmac.c b/drivers/wifi/brcmfmac/hakios.brcmfmac.c
-index e6b3749..fc6f343 100644
+index e6b37497..fc6f343e 100644
 --- a/drivers/wifi/brcmfmac/hakios.brcmfmac.c
 +++ b/drivers/wifi/brcmfmac/hakios.brcmfmac.c
 @@ -343,7 +343,9 @@ hakios_wifi_radio_address(uint8_t *address)
@@ -2238,7 +3229,7 @@ index e6b3749..fc6f343 100644
 +	say("scsc: hakios_lx_start returns %d\n", error);
 +}
 diff --git a/drivers/wifi/lx/hakios.lx.c b/drivers/wifi/lx/hakios.lx.c
-index 9608087..c3466b9 100644
+index 96080871..c3466b94 100644
 --- a/drivers/wifi/lx/hakios.lx.c
 +++ b/drivers/wifi/lx/hakios.lx.c
 @@ -75,6 +75,12 @@ lx_os_radio_memory(unsigned long size, unsigned long long *address)
@@ -2254,116 +3245,8 @@ index 9608087..c3466b9 100644
  	if (physical != 0) {
  		/*
  		 * wifi_dma_at=ADDRESS: a piece of DRAM the kernel does not have (a gap of the device tree's, e.g. 0xDC000000 on
-diff --git a/socs/exynos9810/include/hakios.exynos9810_soc.h b/socs/exynos9810/include/hakios.exynos9810_soc.h
-index 06496fd..5558d40 100644
---- a/socs/exynos9810/include/hakios.exynos9810_soc.h
-+++ b/socs/exynos9810/include/hakios.exynos9810_soc.h
-@@ -14,9 +14,9 @@
- #define EXYNOS_APM_SRAM_PA                      0x02039000UL
- #define EXYNOS_SOC_BASE_PA                      0x10000000UL
- #define EXYNOS_CHIPID_PA                        0x10000000UL
--#define EXYNOS_PRODUCT_ID                       0xE9810000u
--#define EXYNOS_PMU_PA                           0x14060000UL
--#define EXYNOS_APM_MBOX_PA                      0x14100000UL
-+#define EXYNOS_PRODUCT_ID                       0xE3830000u
-+#define EXYNOS_PMU_PA                           0x11860000UL
-+#define EXYNOS_APM_MBOX_PA                      0x11900000UL
- 
- /* Clock controllers (CMU) */
- #define EXYNOS_CMU_PERIS_PA                     0x10020000UL
-@@ -29,7 +29,7 @@
- #define EXYNOS_CMU_ISPPRE_PA                    0x16200000UL
- #define EXYNOS_CMU_G3D_PA                       0x17400000UL
- #define EXYNOS_CMU_MFC_PA                       0x17800000UL
--#define EXYNOS_CMU_AUD_PA                       0x17C00000UL
-+#define EXYNOS_CMU_AUD_PA                       0x14A00000UL
- #define EXYNOS_CMU_BUSC_PA                      0x1A200000UL
- #define EXYNOS_CMU_TOP_PA                       0x1A240000UL
- #define EXYNOS_CMU_TOP_PAGE2_PA                 0x1A242000UL
-@@ -40,7 +40,7 @@
- #define EXYNOS_GPIO_FSYS1_PA                    0x11430000UL
- #define EXYNOS_GPIO_CHUB_PA                     0x13A80000UL
- #define EXYNOS_GPIO_ALIVE_PA                    0x14050000UL
--#define EXYNOS_GPIO_AUD_PA                      0x17C60000UL
-+#define EXYNOS_GPIO_AUD_PA                      0x14A60000UL
- 
- /* System registers */
- #define EXYNOS_SYSREG_PERIC0_PA                 0x10410000UL
-@@ -97,12 +97,12 @@
- #define EXYNOS_CSIS_DMA_PA                      0x162F0000UL
- #define EXYNOS_CSIS_SYSMMU_PA                   0x16310000UL
- 
--/* Audio: ABOX */
--#define EXYNOS_ABOX_SYSREG_PA                   0x17C10000UL
--#define EXYNOS_ABOX_SFR_PA                      0x17C50000UL
--#define EXYNOS_ABOX_GICD_PA                     0x17CF1000UL
--#define EXYNOS_ABOX_SRAM_PA                     0x17D00000UL
--#define EXYNOS_ABOX_SYSMMU_PA                   0x17E00000UL
-+/* Audio: ABOX (Exynos 850 / S5E3830 ABOX v2.3.0) */
-+#define EXYNOS_ABOX_SYSREG_PA                   0x14A10000UL
-+#define EXYNOS_ABOX_SFR_PA                      0x14A50000UL
-+#define EXYNOS_ABOX_GICD_PA                     0x14AF1000UL
-+#define EXYNOS_ABOX_SRAM_PA                     0x14B00000UL
-+#define EXYNOS_ABOX_SYSMMU_PA                   0x14850000UL
- 
- /* USI blocks: each one's I2C or SPI and its mode word; which device is on which is the driver's */
- #define EXYNOS_PERIC0_USI01_MODE_PA             0x1041100CUL
-@@ -225,31 +225,31 @@
- #define EXYNOS_IRIS_TOP_ISPPRE_DIV              0x1890
- #define EXYNOS_IRIS_TOP_ISPPRE_GATE             0x209C
- 
--/* ABOX: power and clocks */
--#define EXYNOS_ABOX_CMU_DIV_UAIF0               0x1824
--#define EXYNOS_ABOX_CMU_MUX_UAIF0               0x1004
--#define EXYNOS_ABOX_CMU_QCH_BCLK0               0x3028
-+/* ABOX: power and clocks (Exynos 850 / S5E3830) */
-+#define EXYNOS_ABOX_CMU_DIV_UAIF0               0x1828
-+#define EXYNOS_ABOX_CMU_MUX_UAIF0               0x100C
-+#define EXYNOS_ABOX_CMU_QCH_BCLK0               0x3014
- #define EXYNOS_ABOX_GPIO_GPB0                   0x0000
--#define EXYNOS_ABOX_ABOX_DTZPC_ARG              0x17C10204u
--#define EXYNOS_ABOX_PMU_AUD_CONFIGURATION       0x4000
--#define EXYNOS_ABOX_PMU_AUD_STATUS              0x4004
--#define EXYNOS_ABOX_PMU_GPIO_MODE_ABOX          0x1424
--#define EXYNOS_ABOX_PMU_PAD_RETENTION_ABOX      0x4170
--#define EXYNOS_ABOX_PMU_ABOX_CPU_CONFIG         0x415C
--#define EXYNOS_ABOX_PMU_ABOX_CPU_STATUS         0x4160
--#define EXYNOS_ABOX_PMU_ABOX_CPU_OPTION         0x4164
--#define EXYNOS_ABOX_PMU_ABOX_CPU_ENABLE         (1u << 28)
--#define EXYNOS_ABOX_PMU_ABOX_CPU_STANDBY        0x3804
-+#define EXYNOS_ABOX_ABOX_DTZPC_ARG              0x14810204u
-+#define EXYNOS_ABOX_PMU_AUD_CONFIGURATION       0x2080
-+#define EXYNOS_ABOX_PMU_AUD_STATUS              0x2084
-+#define EXYNOS_ABOX_PMU_GPIO_MODE_ABOX          0x20A0
-+#define EXYNOS_ABOX_PMU_PAD_RETENTION_ABOX      0x20A0
-+#define EXYNOS_ABOX_PMU_ABOX_CPU_CONFIG         0x2D80
-+#define EXYNOS_ABOX_PMU_ABOX_CPU_STATUS         0x2D84
-+#define EXYNOS_ABOX_PMU_ABOX_CPU_OPTION         0x2DA0
-+#define EXYNOS_ABOX_PMU_ABOX_CPU_ENABLE         (1u << 0)
-+#define EXYNOS_ABOX_PMU_ABOX_CPU_STANDBY        0x2DA4
- #define EXYNOS_ABOX_CMU_PLL_LOCKTIME            0x0000
--#define EXYNOS_ABOX_CMU_PLL_CON0                0x0120
--#define EXYNOS_ABOX_CMU_PLL_CON3                0x018C
--#define EXYNOS_ABOX_CMU_DIV_AUDIF               0x1800
--#define EXYNOS_ABOX_CMU_DIV_BUS                 0x1804
--#define EXYNOS_ABOX_CMU_DIV_BUSP                0x1808
--#define EXYNOS_ABOX_CMU_DIV_PLL                 0x1820
--#define EXYNOS_ABOX_CMU_DIV_UAIF1               0x1828
-+#define EXYNOS_ABOX_CMU_PLL_CON0                0x010C
-+#define EXYNOS_ABOX_CMU_PLL_CON3                0x0114
-+#define EXYNOS_ABOX_CMU_DIV_AUDIF               0x1804
-+#define EXYNOS_ABOX_CMU_DIV_BUS                 0x1808
-+#define EXYNOS_ABOX_CMU_DIV_BUSP                0x180C
-+#define EXYNOS_ABOX_CMU_DIV_PLL                 0x1814
-+#define EXYNOS_ABOX_CMU_DIV_UAIF1               0x182C
- #define EXYNOS_ABOX_CMU_MUX_CPU                 0x1000
--#define EXYNOS_ABOX_CMU_MUX_UAIF1               0x1008
-+#define EXYNOS_ABOX_CMU_MUX_UAIF1               0x1010
- #define EXYNOS_ABOX_CMU_DIV_BUSY                (1u << 16)
- 
- /* PCIe's PMU fields */
 diff --git a/tools/ios27/build-xnu-ios.sh b/tools/ios27/build-xnu-ios.sh
-index cbf06d4..8c687df 100755
+index cbf06d48..8c687df0 100755
 --- a/tools/ios27/build-xnu-ios.sh
 +++ b/tools/ios27/build-xnu-ios.sh
 @@ -58,8 +58,11 @@ export XNU_FIREHOSE_IOS=$ROOT/tools/ios27/firehose-ios.py XNU_JOBS=$jobs
@@ -2394,7 +3277,7 @@ index cbf06d4..8c687df 100755
  if [ "$(cat "$DXB/.hakios-objects" 2>/dev/null)" != "$lx_now" ]; then
  	rm -f "$(dirname "$(dxb_kernel_ios)")"/mach.*.unstripped "$(dirname "$(dxb_kernel_ios)")"/mach.*.unstripped.noctf
 diff --git a/tools/ios27/ca-gpu/hakios/eagl.c b/tools/ios27/ca-gpu/hakios/eagl.c
-index d7fc9ef..80dc831 100644
+index d7fc9efd..80dc8313 100644
 --- a/tools/ios27/ca-gpu/hakios/eagl.c
 +++ b/tools/ios27/ca-gpu/hakios/eagl.c
 @@ -231,6 +231,7 @@ struct image {
@@ -2619,7 +3502,7 @@ index d7fc9ef..80dc831 100644
  	image->height = (GLsizei)IOSurfaceGetHeight(surface);
  	image->internal = image->format = GL_BGRA;
 diff --git a/tools/ios27/fullroot/pipeline/cache/aot/grow-check.py b/tools/ios27/fullroot/pipeline/cache/aot/grow-check.py
-index a6d8dbf..1f407ec 100755
+index a6d8dbff..1f407ec6 100755
 --- a/tools/ios27/fullroot/pipeline/cache/aot/grow-check.py
 +++ b/tools/ios27/fullroot/pipeline/cache/aot/grow-check.py
 @@ -229,7 +229,7 @@ arr = np.array(sorted(ws), dtype='<u4'); d = os.path.join(HERE, 'stubdec'); os.m
@@ -2632,7 +3515,7 @@ index a6d8dbf..1f407ec 100755
  print('stub distinct words', len(arr), 'a53-undecodable', len(unkn), '(expected: only the native-LSE words of the dual A55 path)')
  ubad = []
 diff --git a/tools/ios27/fullroot/pipeline/cache/aot/make-oracle.sh b/tools/ios27/fullroot/pipeline/cache/aot/make-oracle.sh
-index cb538f0..91e26db 100755
+index cb538f02..91e26db2 100755
 --- a/tools/ios27/fullroot/pipeline/cache/aot/make-oracle.sh
 +++ b/tools/ios27/fullroot/pipeline/cache/aot/make-oracle.sh
 @@ -19,27 +19,174 @@ OD=$(xcrun --find llvm-objdump); CC=$(xcrun --find clang)
@@ -2825,7 +3708,7 @@ index cb538f0..91e26db 100755
  wait
  cat "$T"/a53unk?.txt | sort -u > "$D/a53unk.txt"
 diff --git a/tools/ios27/mesa-ios/mk-mesa-ios.sh b/tools/ios27/mesa-ios/mk-mesa-ios.sh
-index 068c17d..fc665c0 100755
+index 068c17dd..fc665c05 100755
 --- a/tools/ios27/mesa-ios/mk-mesa-ios.sh
 +++ b/tools/ios27/mesa-ios/mk-mesa-ios.sh
 @@ -18,7 +18,7 @@ mkdir -p "$B"
@@ -2838,7 +3721,7 @@ index 068c17d..fc665c0 100755
  	[ -f mesa-$VERSION.tar.xz ] || curl -sL --fail -o mesa-$VERSION.tar.xz https://archive.mesa3d.org/mesa-$VERSION.tar.xz
  	echo "$SHA256  mesa-$VERSION.tar.xz" | shasum -a 256 -c --quiet
 diff --git a/tools/ios27/metal/patches/frontend-dexr.diff b/tools/ios27/metal/patches/frontend-dexr.diff
-index 2dabff4..90b9b2f 100644
+index 2dabff4b..90b9b2fa 100644
 --- a/tools/ios27/metal/patches/frontend-dexr.diff
 +++ b/tools/ios27/metal/patches/frontend-dexr.diff
 @@ -13,16 +13,16 @@
@@ -2906,7 +3789,7 @@ index 2dabff4..90b9b2f 100644
    NSRange levels=[desc levelRange],slices=[desc sliceRange];
    if(!levels.length)levels=NSMakeRange(0,MAX((NSUInteger)1,self.mipmapLevelCount));
 diff --git a/tools/ios27/metal/sbmtlc.c b/tools/ios27/metal/sbmtlc.c
-index fe2b58c..1bb9f5a 100644
+index fe2b58c8..1bb9f5a4 100644
 --- a/tools/ios27/metal/sbmtlc.c
 +++ b/tools/ios27/metal/sbmtlc.c
 @@ -43,10 +43,12 @@ static int listed(const char *path)
@@ -2923,21 +3806,327 @@ index fe2b58c..1bb9f5a 100644
  	int fd = open("/dev/console", O_WRONLY | O_NOCTTY | O_NONBLOCK);
  	int logging = listed("/private/var/local/oslog-clients");
 diff --git a/tools/ios27/metal/sbwall.m b/tools/ios27/metal/sbwall.m
-index a7ba70d..29cdc0e 100644
+index a7ba70da..f28a0b00 100644
 --- a/tools/ios27/metal/sbwall.m
 +++ b/tools/ios27/metal/sbwall.m
-@@ -9,9 +9,120 @@
+@@ -9,9 +9,427 @@
  #import <Foundation/Foundation.h>
  #import <UIKit/UIKit.h>
  #import <QuartzCore/QuartzCore.h>
 +#import <objc/runtime.h>
 +#import <objc/message.h>
 +#include <dlfcn.h>
++#include <execinfo.h>
  #include <fcntl.h>
++#include <signal.h>
 +#include <stdlib.h>
 +#include <sys/sysctl.h>
  #include <unistd.h>
  
++typedef id (*sb_exc_preproc_t)(id exc);
++static sb_exc_preproc_t g_prev_exc_preproc;
++
++static void sb_log_line(const char *path, const char *line)
++{
++	int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
++	if (fd >= 0) {
++		write(fd, line, strlen(line));
++		close(fd);
++	}
++	int cfd = open("/dev/console", O_WRONLY | O_NOCTTY | O_NONBLOCK);
++	if (cfd >= 0) {
++		write(cfd, line, strlen(line));
++		close(cfd);
++	}
++}
++
++static id sb_exc_preprocessor(id exc)
++{
++	if (exc && [exc isKindOfClass:[NSException class]]) {
++		NSException *ne = (NSException *)exc;
++		void *bt[24];
++		int nbt = backtrace(bt, 24);
++		NSMutableString *ms = [NSMutableString stringWithFormat:@"SBEXC[%d %s]: %@: %@\n",
++		    getpid(), getprogname(), ne.name, ne.reason];
++		for (int i = 0; i < nbt; i++) {
++			Dl_info info;
++			if (dladdr(bt[i], &info) && info.dli_fname) {
++				const char *bn = strrchr(info.dli_fname, '/');
++				bn = bn ? bn + 1 : info.dli_fname;
++				uintptr_t off = (uintptr_t)bt[i] - (uintptr_t)info.dli_fbase;
++				[ms appendFormat:@"  #%02d %s + 0x%lx (%s)\n", i, bn, (unsigned long)off,
++				    info.dli_sname ? info.dli_sname : "?"];
++			} else {
++				[ms appendFormat:@"  #%02d %p\n", i, bt[i]];
++			}
++		}
++		sb_log_line("/private/var/local/exc.log", ms.UTF8String);
++	}
++	return g_prev_exc_preproc ? g_prev_exc_preproc(exc) : exc;
++}
++
++static BOOL sb_ret_no(id self, SEL _cmd)
++{
++	(void)self;
++	(void)_cmd;
++	return NO;
++}
++
++static BOOL sb_ret_yes(id self, SEL _cmd)
++{
++	(void)self;
++	(void)_cmd;
++	return YES;
++}
++
++static int sb_hook_class_bool(Class cls, const char *sel_name, IMP imp)
++{
++	if (!cls)
++		return 0;
++	Class meta = object_getClass((id)cls);
++	if (!meta)
++		return 0;
++	SEL sel = sel_registerName(sel_name);
++	Method m = class_getInstanceMethod(meta, sel);
++	if (!m)
++		return 0;
++	if (!class_addMethod(meta, sel, imp, method_getTypeEncoding(m)))
++		method_setImplementation(m, imp);
++	return 1;
++}
++
++/* Nil-safe Objective-C collection initializers & mutators:
++ * On slimmed roots where stripped asset bundles (CoreEmoji, SpotlightResources, HeadphoneConfigs) return nil,
++ * Objective-C @[ obj ] and @{ k: v } literals otherwise throw NSInvalidArgumentException in UIKeyboard and
++ * SpringBoard App Library Search. Fast-path has zero allocations when all elements are non-nil. */
++static id (*g_orig_arr_init)(id, SEL, const id *, NSUInteger);
++static id (*g_orig_dict_init)(id, SEL, const id *, const id *, NSUInteger);
++static void (*g_orig_arrm_insert)(id, SEL, id, NSUInteger);
++static void (*g_orig_arrm_add)(id, SEL, id);
++static void (*g_orig_dictm_set)(id, SEL, id, id);
++static volatile int g_nil_logged_count;
++
++static void sb_log_nil_once(const char *where, NSUInteger idx, NSUInteger count)
++{
++	if (__sync_fetch_and_add(&g_nil_logged_count, 1) >= 16)
++		return;
++	void *bt[8];
++	int nbt = backtrace(bt, 8);
++	char caller[128] = "?";
++	if (nbt > 2) {
++		Dl_info info;
++		if (dladdr(bt[2], &info) && info.dli_fname) {
++			const char *bn = strrchr(info.dli_fname, '/');
++			bn = bn ? bn + 1 : info.dli_fname;
++			snprintf(caller, sizeof(caller), "%s+0x%lx(%s)", bn,
++			    (unsigned long)((uintptr_t)bt[2] - (uintptr_t)info.dli_fbase),
++			    info.dli_sname ? info.dli_sname : "?");
++		}
++	}
++	char line[256];
++	snprintf(line, sizeof(line), "SBNIL[%d %s]: compacted nil at %lu/%lu in %s from %s\n",
++	    getpid(), getprogname(), (unsigned long)idx, (unsigned long)count, where, caller);
++	sb_log_line("/private/var/local/exc.log", line);
++}
++
++static id sb_safe_arr_init(id self, SEL _cmd, const id __unsafe_unretained *objects, NSUInteger count)
++{
++	if (count == 0 || !objects)
++		return g_orig_arr_init(self, _cmd, objects, 0);
++	NSUInteger first_nil = NSNotFound;
++	for (NSUInteger i = 0; i < count; i++) {
++		if (!objects[i]) {
++			first_nil = i;
++			break;
++		}
++	}
++	if (first_nil == NSNotFound)
++		return g_orig_arr_init(self, _cmd, objects, count);
++
++	sb_log_nil_once("__NSPlaceholderArray", first_nil, count);
++	id __unsafe_unretained stack_buf[64];
++	id __unsafe_unretained *clean = (count <= 64) ? stack_buf :
++	    (id __unsafe_unretained *)calloc(count, sizeof(id));
++	if (!clean)
++		return g_orig_arr_init(self, _cmd, NULL, 0);
++	NSUInteger out_n = 0;
++	for (NSUInteger i = 0; i < count; i++) {
++		if (objects[i])
++			clean[out_n++] = objects[i];
++	}
++	id res = g_orig_arr_init(self, _cmd, clean, out_n);
++	if (clean != stack_buf)
++		free(clean);
++	return res;
++}
++
++static id sb_safe_dict_init(id self, SEL _cmd, const id __unsafe_unretained *objects,
++    const id __unsafe_unretained *keys, NSUInteger count)
++{
++	if (count == 0 || !objects || !keys)
++		return g_orig_dict_init(self, _cmd, objects, keys, 0);
++	NSUInteger first_nil = NSNotFound;
++	for (NSUInteger i = 0; i < count; i++) {
++		if (!objects[i] || !keys[i]) {
++			first_nil = i;
++			break;
++		}
++	}
++	if (first_nil == NSNotFound)
++		return g_orig_dict_init(self, _cmd, objects, keys, count);
++
++	sb_log_nil_once("__NSPlaceholderDictionary", first_nil, count);
++	id __unsafe_unretained stack_o[64], stack_k[64];
++	id __unsafe_unretained *co = (count <= 64) ? stack_o :
++	    (id __unsafe_unretained *)calloc(count, sizeof(id));
++	id __unsafe_unretained *ck = (count <= 64) ? stack_k :
++	    (id __unsafe_unretained *)calloc(count, sizeof(id));
++	if (!co || !ck) {
++		if (co && co != stack_o) free(co);
++		if (ck && ck != stack_k) free(ck);
++		return g_orig_dict_init(self, _cmd, NULL, NULL, 0);
++	}
++	NSUInteger out_n = 0;
++	for (NSUInteger i = 0; i < count; i++) {
++		if (objects[i] && keys[i]) {
++			co[out_n] = objects[i];
++			ck[out_n] = keys[i];
++			out_n++;
++		}
++	}
++	id res = g_orig_dict_init(self, _cmd, co, ck, out_n);
++	if (co != stack_o) free(co);
++	if (ck != stack_k) free(ck);
++	return res;
++}
++
++static void sb_safe_arrm_insert(id self, SEL _cmd, id obj, NSUInteger idx)
++{
++	if (!obj) {
++		sb_log_nil_once("__NSArrayM insertObject:atIndex:", idx, 1);
++		return;
++	}
++	g_orig_arrm_insert(self, _cmd, obj, idx);
++}
++
++static void sb_safe_arrm_add(id self, SEL _cmd, id obj)
++{
++	if (!obj) {
++		sb_log_nil_once("__NSArrayM addObject:", 0, 1);
++		return;
++	}
++	g_orig_arrm_add(self, _cmd, obj);
++}
++
++static void sb_safe_dictm_set(id self, SEL _cmd, id obj, id key)
++{
++	if (!obj || !key) {
++		sb_log_nil_once("__NSDictionaryM setObject:forKey:", 0, 1);
++		return;
++	}
++	g_orig_dictm_set(self, _cmd, obj, key);
++}
++
++static void sb_sig_logger(int sig, siginfo_t *si, void *uctx)
++{
++	(void)si;
++	(void)uctx;
++	void *bt[24];
++	int nbt = backtrace(bt, 24);
++	char buf[2048];
++	int len = snprintf(buf, sizeof(buf), "SBSIG[%d %s]: signal %d\n", getpid(), getprogname(), sig);
++	for (int i = 0; i < nbt && len < (int)sizeof(buf) - 128; i++) {
++		Dl_info info;
++		if (dladdr(bt[i], &info) && info.dli_fname) {
++			const char *bn = strrchr(info.dli_fname, '/');
++			bn = bn ? bn + 1 : info.dli_fname;
++			len += snprintf(buf + len, sizeof(buf) - (size_t)len, "  #%02d %s + 0x%lx (%s)\n",
++			    i, bn, (unsigned long)((uintptr_t)bt[i] - (uintptr_t)info.dli_fbase),
++			    info.dli_sname ? info.dli_sname : "?");
++		} else {
++			len += snprintf(buf + len, sizeof(buf) - (size_t)len, "  #%02d %p\n", i, bt[i]);
++		}
++	}
++	sb_log_line("/private/var/local/crash.log", buf);
++	raise(sig);
++}
++
++static void sb_install_nil_and_crash_guards(void)
++{
++	Class pa = objc_getClass("__NSPlaceholderArray");
++	Method ma = pa ? class_getInstanceMethod(pa, @selector(initWithObjects:count:)) : NULL;
++	if (ma && !g_orig_arr_init)
++		g_orig_arr_init = (id (*)(id, SEL, const id *, NSUInteger))method_setImplementation(ma, (IMP)sb_safe_arr_init);
++
++	Class pd = objc_getClass("__NSPlaceholderDictionary");
++	Method md = pd ? class_getInstanceMethod(pd, @selector(initWithObjects:forKeys:count:)) : NULL;
++	if (md && !g_orig_dict_init)
++		g_orig_dict_init = (id (*)(id, SEL, const id *, const id *, NSUInteger))method_setImplementation(md, (IMP)sb_safe_dict_init);
++
++	Class am = objc_getClass("__NSArrayM");
++	Method mam1 = am ? class_getInstanceMethod(am, @selector(insertObject:atIndex:)) : NULL;
++	if (mam1 && !g_orig_arrm_insert)
++		g_orig_arrm_insert = (void (*)(id, SEL, id, NSUInteger))method_setImplementation(mam1, (IMP)sb_safe_arrm_insert);
++	Method mam2 = am ? class_getInstanceMethod(am, @selector(addObject:)) : NULL;
++	if (mam2 && !g_orig_arrm_add)
++		g_orig_arrm_add = (void (*)(id, SEL, id))method_setImplementation(mam2, (IMP)sb_safe_arrm_add);
++
++	Class dm = objc_getClass("__NSDictionaryM");
++	Method mdm = dm ? class_getInstanceMethod(dm, @selector(setObject:forKey:)) : NULL;
++	if (mdm && !g_orig_dictm_set)
++		g_orig_dictm_set = (void (*)(id, SEL, id, id))method_setImplementation(mdm, (IMP)sb_safe_dictm_set);
++
++	struct sigaction sa;
++	memset(&sa, 0, sizeof(sa));
++	sa.sa_sigaction = sb_sig_logger;
++	sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
++	sigaction(SIGTRAP, &sa, NULL);
++	sigaction(SIGABRT, &sa, NULL);
++}
++
++static void sb_keyboard_and_exc_init(void)
++{
++	typedef sb_exc_preproc_t (*set_pre_fn)(sb_exc_preproc_t);
++	set_pre_fn set_pre = (set_pre_fn)dlsym(RTLD_DEFAULT, "objc_setExceptionPreprocessor");
++	if (set_pre)
++		g_prev_exc_preproc = set_pre(sb_exc_preprocessor);
++	sb_install_nil_and_crash_guards();
++
++	const char *prog = getprogname();
++	if (!prog || strcmp(prog, "InputUI") == 0)
++		return;
++
++	Class kbCls = objc_getClass("UIKeyboard");
++	if (!kbCls)
++		return;
++
++	int hooked = 0;
++	if (access("/private/var/local/remote-kb", F_OK) != 0) {
++		hooked += sb_hook_class_bool(kbCls, "usesInputSystemUI", (IMP)sb_ret_no);
++		hooked += sb_hook_class_bool(kbCls, "usesInputSystemUIForAutoFillOnly", (IMP)sb_ret_no);
++		hooked += sb_hook_class_bool(kbCls, "usesInputSystemUIForAutoFillOnlyIgnoringKeyboardProcess", (IMP)sb_ret_no);
++		hooked += sb_hook_class_bool(kbCls, "usesInputSystemUIForAutoFillOnlyWithRTI", (IMP)sb_ret_no);
++		hooked += sb_hook_class_bool(kbCls, "usesLocalKeyboard", (IMP)sb_ret_yes);
++		Class kbImpl = objc_getClass("UIKeyboardImpl");
++		if (kbImpl)
++			hooked += sb_hook_class_bool(kbImpl, "usesInputSystemUI", (IMP)sb_ret_no);
++
++		/* In client apps (not SpringBoard), keep keyboard in-process unless arbiter-kb is requested,
++		 * avoiding cross-process _UIKeyboardArbiter fence timeouts and scene invalidation. */
++		if (strcmp(prog, "SpringBoard") != 0 && access("/private/var/local/arbiter-kb", F_OK) != 0) {
++			Class rkCls = objc_getClass("_UIRemoteKeyboards");
++			if (rkCls)
++				hooked += sb_hook_class_bool(rkCls, "enabled", (IMP)sb_ret_no);
++		}
++	}
++	int cfd = open("/dev/console", O_WRONLY | O_NOCTTY | O_NONBLOCK);
++	if (cfd >= 0) {
++		dprintf(cfd, "SBKB[%d %s]: in-process UIKeyboard hooks=%d exc_pre=%d\n",
++		    getpid(), prog, hooked, set_pre != NULL);
++		close(cfd);
++	}
++}
++
 +static double g_sb_backdrop_max = 0.25;
 +static double (*g_orig_backdrop_scale)(id, SEL);
 +static void (*g_orig_backdrop_setScale)(id, SEL, double);
@@ -2968,6 +4157,7 @@ index a7ba70d..29cdc0e 100644
 +
 +void sb_backdrop_clamp_init(void)
 +{
++	sb_keyboard_and_exc_init();
 +	/* Enable Accessibility Reduce Transparency on Mali-G52 MP1 unless disabled via no-reduce-transparency,
 +	 * so CoreAnimation Metal draws crisp solid platters without heavy multi-pass Gaussian blur stalls. */
 +	if (strcmp(getprogname(), "SpringBoard") == 0 && access("/private/var/local/no-reduce-transparency", F_OK) != 0) {
@@ -3048,10 +4238,10 @@ index a7ba70d..29cdc0e 100644
  #define WALL_WINDOWS "/private/var/local/sbwallpaper-windows"
  
 diff --git a/tools/ios27/metal2/HotMetal2.mm b/tools/ios27/metal2/HotMetal2.mm
-index 46dfe56..a39f0ad 100644
+index 46dfe56e..a39f0ad6 100644
 --- a/tools/ios27/metal2/HotMetal2.mm
 +++ b/tools/ios27/metal2/HotMetal2.mm
-@@ -323,3 +323,80 @@ @interface SweetMTL2Device : HotMTL2Device
+@@ -323,3 +323,80 @@ static bool listed(void)
  @end
  @implementation SweetMTL2Device
  @end
@@ -3132,25 +4322,20 @@ index 46dfe56..a39f0ad 100644
 +	}
 +	sm2_log("CABackdropLayer scale clamped <= %.3f", g_hm2_bd_max);
 +}
-diff --git a/userland/src/sbca.c b/userland/src/sbca.c
-index 6a6af03..752ccc4 100644
---- a/userland/src/sbca.c
-+++ b/userland/src/sbca.c
-@@ -961,6 +961,12 @@ sbca_init(void)
- 		schedule_shots();
- 		return;
- 	}
-+	/* Disable 10-bit wide-gamut 'w30r' IOSurfaces so OpenGL ES attachImage doesn't drop them */
-+	setenv("CA_DISABLE_FRAMEBUFFER_COMPRESSION", "1", 1);
-+	CFPreferencesSetAppValue(CFSTR("CAEnableFramebufferCompression"), kCFBooleanFalse, kCFPreferencesCurrentApplication);
-+	CFPreferencesSetAppValue(CFSTR("CAEnableIOSurfaceCompression"), kCFBooleanFalse, kCFPreferencesCurrentApplication);
-+	CFPreferencesSetAppValue(CFSTR("CAEnableDeepFramebuffer"), kCFBooleanFalse, kCFPreferencesCurrentApplication);
-+	CFPreferencesSetAppValue(CFSTR("CAAllowDeepColor"), kCFBooleanFalse, kCFPreferencesCurrentApplication);
- 	/* eagl.c says what it does on stderr */
- 	if (logfd >= 0) {
- 		dup2(logfd, 2);
+diff --git a/tools/ios27/modem/scion-bars.m b/tools/ios27/modem/scion-bars.m
+index 01035aa4..d8fee4b7 100644
+--- a/tools/ios27/modem/scion-bars.m
++++ b/tools/ios27/modem/scion-bars.m
+@@ -62,6 +62,7 @@ static NSString *
+ oper_name(const char *info)
+ {
+ 	static const struct { const char *code, *name; } t[] = {
++		{ "28601", "Carrier 28601" }, { "28602", "Carrier 28602" }, { "28603", "Carrier 28603" }, { "28604", "Carrier 28604" },
+ 		{ "27201", "Vodafone IE" }, { "27202", "3" }, { "27203", "eir" }, { "27205", "3" }, { "27211", "Tesco Mobile" },
+ 		{ "27213", "Lycamobile" }, { "23410", "O2 - UK" }, { "23415", "Vodafone UK" }, { "23420", "3" }, { "23430", "EE" },
+ 	};
 diff --git a/wifi/lx/src/lx_wpa.c b/wifi/lx/src/lx_wpa.c
-index 88859cf..547b451 100644
+index 88859cf3..547b4516 100644
 --- a/wifi/lx/src/lx_wpa.c
 +++ b/wifi/lx/src/lx_wpa.c
 @@ -429,7 +429,7 @@ group_key(struct lx_wpa *wpa, const uint8_t *data, unsigned length, const uint8_

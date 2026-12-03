@@ -34,7 +34,7 @@ index 918cb55..044f9a7 100644
  	return strncmp(comm, name, MAXCOMLEN) == 0;
  }
 diff --git a/bsd/dev/herolte_ufs.c b/bsd/dev/herolte_ufs.c
-index bf7d0f0..5dc544e 100644
+index bf7d0f0..614af50 100644
 --- a/bsd/dev/herolte_ufs.c
 +++ b/bsd/dev/herolte_ufs.c
 @@ -313,86 +313,627 @@ ufs_scsi(const uint8_t *cdb, unsigned cdb_len, uint32_t len, bool write)
@@ -726,7 +726,143 @@ index bf7d0f0..5dc544e 100644
  }
  
  static int
-@@ -1070,10 +1611,91 @@ starlte_dump_file(void)
+@@ -479,34 +1020,33 @@ int hakios_ufs_read_partition(const char *name, uint64_t offset, uint8_t *dst, u
+ int
+ hakios_ufs_read_partition(const char *name, uint64_t offset, uint8_t *dst, uint64_t len, uint64_t *bytes)
+ {
+-	static const char *const names[] = { "RADIO", "EFS" };
+-	static uint64_t firsts[2], counts[2];
+-	const uint8_t *b = (const uint8_t *)(su.dma + DMA_BOUNCE);
+-	uint64_t radio_first, radio_blocks;
+-	const char *want;
++	static const char *const req_names[] = { "RADIO", "EFS" };
++	static const char *const gpt_lower[] = { "radio", "efs" };
++	static uint64_t first_lbas[2], sec_counts[2];
++	uint8_t *b = (uint8_t *)(su.dma + DMA_BOUNCE);
++	uint64_t p_first, p_secs, p_bytes;
+ 	unsigned which;
+ 	int error = 0;
+ 
+ 	for (which = 0; which < 2; which++) {
+-		if (name != NULL && strcmp(name, names[which]) == 0) {
++		if (name != NULL && (strcmp(name, req_names[which]) == 0 || strcmp(name, gpt_lower[which]) == 0)) {
+ 			break;
+ 		}
+ 	}
+ 	if (which == 2) {
+ 		return EPERM;
+ 	}
+-	want = names[which];
+-	if (!su.ready) {
++	if (!su.ready || !su.dma) {
+ 		return ENXIO;
+ 	}
+ 	lck_mtx_lock(&herolte_ufs_lock);
+-	radio_first = firsts[which];
+-	radio_blocks = counts[which];
+-	if (radio_blocks == 0) {
++	p_first = first_lbas[which];
++	p_secs = sec_counts[which];
++	if (p_secs == 0) {
+ 		uint64_t entry_lba = 0;
+ 		uint32_t nent = 0, esz = 0;
+ 
+-		error = ufs_read_blocks(1, 1);
++		error = a21s_mmc_read_sectors(1, 1, b);
+ 		if (!error && memcmp(b, "EFI PART", 8) != 0) {
+ 			error = ENXIO;
+ 		}
+@@ -514,54 +1054,64 @@ hakios_ufs_read_partition(const char *name, uint64_t offset, uint8_t *dst, uint6
+ 			memcpy(&entry_lba, b + 72, 8);
+ 			memcpy(&nent, b + 80, 4);
+ 			memcpy(&esz, b + 84, 4);
+-			if (esz != 128 || nent == 0 || nent * esz > BOUNCE_SIZE) {
++			if (esz != 128 || nent == 0 || nent > 128 || nent * esz > BOUNCE_SIZE) {
+ 				error = ENXIO;
+ 			}
+ 		}
+ 		if (!error) {
+-			error = ufs_read_blocks(entry_lba, (nent * esz + UFS_BLOCK - 1) / UFS_BLOCK);
++			error = a21s_mmc_read_sectors(entry_lba, (nent * esz + 511u) / 512u, b);
+ 		}
+-		for (uint32_t i = 0; !error && i < nent && radio_blocks == 0; i++) {
++		for (uint32_t i = 0; !error && i < nent && p_secs == 0; i++) {
+ 			const uint8_t *e = b + i * esz;
+-			size_t wlen = strlen(want) + 1;
+-			uint64_t first, last;
+-			unsigned c;
++			uint64_t first = 0, last = 0;
++			char nm[37];
++			unsigned c = 0;
+ 
+-			for (c = 0; c < wlen; c++) {    /* the name with its end, UTF-16 */
+-				if ((uint16_t)(e[56 + 2 * c] | e[57 + 2 * c] << 8) != (uint16_t)(uint8_t)want[c]) {
++			memcpy(&first, e + 32, 8);
++			memcpy(&last, e + 40, 8);
++			if (!first && !last) {
++				continue;
++			}
++			for (; c < 36; c++) {
++				uint16_t ch = (uint16_t)(e[56 + 2 * c] | (e[57 + 2 * c] << 8));
++				if (!ch) {
+ 					break;
+ 				}
++				nm[c] = ch < 128 ? (char)ch : '?';
+ 			}
+-			if (c != wlen) {
+-				continue;
+-			}
+-			memcpy(&first, e + 32, 8);
+-			memcpy(&last, e + 40, 8);
+-			if (last >= first && last <= UINT32_MAX) {
+-				radio_first = first;
+-				radio_blocks = last - first + 1;
++			nm[c] = 0;
++			if (strcmp(nm, gpt_lower[which]) == 0 || strcmp(nm, req_names[which]) == 0) {
++				if (last >= first && last <= UINT32_MAX) {
++					p_first = first;
++					p_secs = last - first + 1ULL;
++				}
+ 			}
+ 		}
+-		if (!error && radio_blocks == 0) {
++		if (!error && p_secs == 0) {
+ 			error = ENOENT;
++		} else if (!error) {
++			first_lbas[which] = p_first;
++			sec_counts[which] = p_secs;
++			printf("A21S EMMC: partition %s mapped read-only at LBA %#llx (%llu MiB)\n",
++			    req_names[which], p_first, (p_secs * 512ULL) >> 20);
+ 		}
+-		firsts[which] = radio_first;
+-		counts[which] = radio_blocks;
+ 	}
++	p_bytes = p_secs * 512ULL;
+ 	if (!error && bytes != NULL) {
+-		*bytes = radio_blocks * UFS_BLOCK;
++		*bytes = p_bytes;
+ 	}
+ 	if (!error && dst != NULL && len != 0) {
+-		if (offset > radio_blocks * UFS_BLOCK || len > radio_blocks * UFS_BLOCK - offset) {
++		if (offset > p_bytes || len > p_bytes - offset) {
+ 			error = EINVAL;
+ 		}
+ 		for (uint64_t done = 0; !error && done < len;) {
+ 			uint64_t pos = offset + done;
+-			uint32_t skip = (uint32_t)(pos % UFS_BLOCK);
+-			uint32_t want = (uint32_t)MIN(len - done, (uint64_t)(BOUNCE_SIZE - skip));
+-			uint32_t blocks = (skip + want + UFS_BLOCK - 1) / UFS_BLOCK;
++			uint32_t skip = (uint32_t)(pos & 511ULL);
++			uint32_t max_chunk = (BOUNCE_SIZE >= 524288u) ? 524288u : BOUNCE_SIZE;
++			uint32_t want = (uint32_t)MIN(len - done, (uint64_t)(max_chunk - skip));
++			uint32_t secs = (skip + want + 511u) / 512u;
+ 
+-			error = ufs_read_blocks(radio_first + pos / UFS_BLOCK, blocks);
++			error = a21s_mmc_read_sectors(p_first + (pos / 512ULL), secs, b);
+ 			if (!error) {
+ 				memcpy(dst + done, b + skip, want);
+ 			}
+@@ -1070,10 +1620,91 @@ starlte_dump_file(void)
   * which TWRP shows as /sys/fs/pstore/pmsg-ramoops-0, then the reset. Both
   * mappings are made at boot: nothing may be mapped inside a panic.
   */
@@ -821,7 +957,7 @@ index bf7d0f0..5dc544e 100644
  static volatile uint32_t *starlte_pmu_va;
  static volatile uint8_t *starlte_pmsg_va;
  extern void (*sweet_panic_hook)(void);
-@@ -1081,24 +1703,138 @@ extern char *debug_buf_base;
+@@ -1081,24 +1712,142 @@ extern char *debug_buf_base;
  extern char *debug_buf_ptr;
  
  static void
@@ -958,6 +1094,10 @@ index bf7d0f0..5dc544e 100644
 -	__asm__ volatile ("dsb sy" ::: "memory");
 -	pmu[0x400 / 4] = 1;
 -	__asm__ volatile ("dsb sy" ::: "memory");
++	if (starlte_pmu_va != NULL) {
++		starlte_pmu_va[0x3a00 / 4] = 2;
++		__asm__ volatile ("dsb sy; isb" ::: "memory");
++	}
 +	a21s_psci_system_reset();
  	for (;;) {
  		__asm__ volatile ("wfe");
@@ -969,7 +1109,7 @@ index bf7d0f0..5dc544e 100644
  starlte_pmsg_put(volatile uint8_t *d, uint32_t *o, const char *s, uint32_t n)
  {
  	while (n-- > 0 && *o < STARLTE_PMSG_DATA) {
-@@ -1114,39 +1850,16 @@ starlte_pmsg_put(volatile uint8_t *d, uint32_t *o, const char *s, uint32_t n)
+@@ -1114,60 +1863,27 @@ starlte_pmsg_put(volatile uint8_t *d, uint32_t *o, const char *s, uint32_t n)
  static void
  starlte_panic_to_recovery(void)
  {
@@ -1009,12 +1149,19 @@ index bf7d0f0..5dc544e 100644
  starlte_reboot_setup(void)
  {
 -	starlte_pmu_va = (volatile uint32_t *)ml_io_map(STARLTE_PMU_PA, PAGE_SIZE);
-+	starlte_pmu_va = (volatile uint32_t *)ml_io_map(STARLTE_PMU_PA, 0x4000);
- 	starlte_pmsg_va = (volatile uint8_t *)ml_io_map(STARLTE_PMSG_PA, 0x4000);
- 	if (starlte_pmu_va != NULL && starlte_pmsg_va != NULL) {
+-	starlte_pmsg_va = (volatile uint8_t *)ml_io_map(STARLTE_PMSG_PA, 0x4000);
+-	if (starlte_pmu_va != NULL && starlte_pmsg_va != NULL) {
++	if (starlte_pmu_va == NULL) {
++		starlte_pmu_va = (volatile uint32_t *)ml_io_map(STARLTE_PMU_PA, 0x4000);
++	}
++	starlte_pmsg_va = NULL;
++	if (starlte_pmu_va != NULL) {
  		sweet_panic_hook = starlte_panic_to_recovery;
-@@ -1155,19 +1868,7 @@ starlte_reboot_setup(void)
- 	    starlte_pmu_va, starlte_pmsg_va);
+ 	}
+-	printf("HEROLTE LOG: sweetreboot armed (PMU %p, pmsg %p, panics reset too)\n",
+-	    starlte_pmu_va, starlte_pmsg_va);
++	printf("HEROLTE LOG: sweetreboot armed (PMU %p, panics flush XNU27LOG + reset to Android)\n",
++	    starlte_pmu_va);
  }
  
 -/* Armed as soon as kmem works, so early panics reach TWRP too. */
@@ -1034,7 +1181,7 @@ index bf7d0f0..5dc544e 100644
  #define STARLTE_PS_HOLD_OFF     0x30C
  static volatile uint32_t *starlte_halt_pmu_va, *starlte_halt_ps_hold_page;
  
-@@ -1175,13 +1876,13 @@ __attribute__((noreturn))
+@@ -1175,13 +1891,13 @@ __attribute__((noreturn))
  static void
  starlte_reset_normal(void)
  {
@@ -1054,7 +1201,7 @@ index bf7d0f0..5dc544e 100644
  	for (;;) {
  		__asm__ volatile ("wfe");
  	}
-@@ -1232,7 +1933,7 @@ starlte_halt_setup(void)
+@@ -1232,7 +1948,7 @@ starlte_halt_setup(void)
  	if (!PE_parse_boot_argn("sweethalt", &on, sizeof(on)) || on == 0) {
  		return;
  	}
@@ -1063,16 +1210,21 @@ index bf7d0f0..5dc544e 100644
  	starlte_halt_ps_hold_page = (volatile uint32_t *)ml_io_map(STARLTE_PS_HOLD_PAGE, PAGE_SIZE);
  	if (starlte_halt_pmu_va != NULL && starlte_halt_ps_hold_page != NULL) {
  		PE_halt_restart = starlte_halt_restart;
-@@ -1282,22 +1983,13 @@ starlte_reboot_early(void)
- 	if (PE_parse_boot_argn("sweetreboot", &secs, sizeof(secs)) && secs != 0) {
- 		starlte_reboot_setup();
- 	} else {
+@@ -1278,26 +1994,13 @@ SYSCTL_PROC(_kern, OID_AUTO, sweethalt_test, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_
+ static void
+ starlte_reboot_early(void)
+ {
+-	uint32_t secs = 0;
+-	if (PE_parse_boot_argn("sweetreboot", &secs, sizeof(secs)) && secs != 0) {
+-		starlte_reboot_setup();
+-	} else {
 -		/* The USB console's "return" resets through the PMU too (starlte_reboot_recovery): mapped here, at boot, with
 -		 * or without sweetreboot, so that a command line without it still has its way out (9 Nov: a test cmdline
 -		 * without sweetreboot left "return" printing "PMU mapping failed" in a loop). Nothing is written until asked. */
 -		starlte_pmu_va = (volatile uint32_t *)ml_io_map(STARLTE_PMU_PA, PAGE_SIZE);
-+		starlte_pmu_va = (volatile uint32_t *)ml_io_map(STARLTE_PMU_PA, 0x4000);
- 	}
+-	}
++	/* Always arm PMU + panic hook early on A21s so panics never hang even if sweetreboot=0 */
++	starlte_reboot_setup();
  	starlte_halt_setup();
 +	a21s_logdump_sync("KMEM");
  }
@@ -1088,7 +1240,7 @@ index bf7d0f0..5dc544e 100644
  static void
  starlte_reboot_timer_thread(__unused void *arg, __unused wait_result_t wr)
  {
-@@ -1306,22 +1998,12 @@ starlte_reboot_timer_thread(__unused void *arg, __unused wait_result_t wr)
+@@ -1306,22 +2009,12 @@ starlte_reboot_timer_thread(__unused void *arg, __unused wait_result_t wr)
  	PE_parse_boot_argn("sweetreboot", &secs, sizeof(secs));
  	(void)tsleep(&chan, PZERO, "sweetreboot", (int)(secs * hz));
  	if (herolte_log_started) {
@@ -1112,7 +1264,7 @@ index bf7d0f0..5dc544e 100644
  }
  
  static void
-@@ -1334,6 +2016,7 @@ starlte_reboot_timer(void)
+@@ -1334,6 +2027,7 @@ starlte_reboot_timer(void)
  		thread_deallocate(th);
  		printf("HEROLTE LOG: sweetreboot timer %u s armed (independent of the UFS log)\n", secs);
  	}
@@ -1120,15 +1272,45 @@ index bf7d0f0..5dc544e 100644
  }
  STARTUP(EARLY_BOOT, STARTUP_RANK_LAST, starlte_reboot_timer);
  
-@@ -1393,6 +2076,7 @@ starlte_wdog_fire(void)
- 		h[2] = o;
- 		__asm__ volatile ("dsb sy" ::: "memory");
- 	}
+@@ -1373,26 +2067,8 @@ SYSCTL_QUAD(_kern, OID_AUTO, sweetwdog_user_age_ms, CTLFLAG_RD | CTLFLAG_LOCKED,
+ static void
+ starlte_wdog_fire(void)
+ {
+-	static const char mid[] = "--- console before the hang:\n";
+-	volatile uint32_t *h = (volatile uint32_t *)(void *)starlte_pmsg_va;
+-	const char *ring;
+-	uint32_t rsize, o = 0;
+-	uint64_t total;
+-
+-	if (h != NULL) {
+-		volatile uint8_t *d = starlte_pmsg_va + 12;
+-		starlte_pmsg_put(d, &o, starlte_wdog_why, (uint32_t)strlen(starlte_wdog_why));
+-		starlte_pmsg_put(d, &o, mid, sizeof(mid) - 1);
+-		a5xelte_log_snapshot(&ring, &rsize, &total);
+-		uint64_t n = MIN(total, MIN((uint64_t)rsize, (uint64_t)(STARLTE_PMSG_DATA - o)));
+-		for (uint64_t k = total - n; k < total; k++) {
+-			starlte_pmsg_put(d, &o, &ring[k % rsize], 1);
+-		}
+-		h[0] = 0x43474244U;                     /* "DBGC" */
+-		h[1] = o % STARLTE_PMSG_DATA;
+-		h[2] = o;
+-		__asm__ volatile ("dsb sy" ::: "memory");
+-	}
++	printf("%s", starlte_wdog_why);
 +	a21s_logdump_sync("WDOG");
  	starlte_reset_to_recovery();
  }
  
-@@ -1543,14 +2227,9 @@ starlte_reboot_recovery(void)
+@@ -1457,7 +2133,7 @@ starlte_wdog_start(void)
+ 	if (secs < 60) {
+ 		secs = 60;
+ 	}
+-	if (starlte_pmu_va == NULL || starlte_pmsg_va == NULL) {
++	if (starlte_pmu_va == NULL) {
+ 		starlte_reboot_setup();                 /* (no sweetreboot on the line: the reset's mappings are still needed) */
+ 	}
+ 	if (starlte_pmu_va == NULL) {
+@@ -1543,14 +2219,9 @@ starlte_reboot_recovery(void)
  {
  #if defined(ARM64_BOARD_CONFIG_STARLTE)
  	if (starlte_pmu_va == NULL) {
@@ -1146,7 +1328,7 @@ index bf7d0f0..5dc544e 100644
  	starlte_reset_to_recovery();
  	printf("HEROLTE LOG: PMU mapping failed, no reboot\n");
  #else
-@@ -1591,6 +2270,7 @@ herolte_log_thread(__unused void *arg, __unused wait_result_t wr)
+@@ -1591,6 +2262,7 @@ herolte_log_thread(__unused void *arg, __unused wait_result_t wr)
  	if (reboot_s != 0 && starlte_pmu_va == NULL) {
  		starlte_reboot_setup();
  	}
@@ -1154,7 +1336,7 @@ index bf7d0f0..5dc544e 100644
  #endif
  	for (;;) {
  		(void)tsleep(&herolte_log_chan, PZERO, "herolog", hz * 10);
-@@ -1602,9 +2282,17 @@ herolte_log_thread(__unused void *arg, __unused wait_result_t wr)
+@@ -1602,9 +2274,17 @@ herolte_log_thread(__unused void *arg, __unused wait_result_t wr)
  			printf("HEROLTE LOG: sweetreboot=%u reached, flushing and rebooting to recovery\n", reboot_s);
  			starlte_dump_file();
  			(void)herolte_log_write();
@@ -1172,7 +1354,7 @@ index bf7d0f0..5dc544e 100644
  		if (error) {
  			printf("HEROLTE LOG: write failed (%d), stopping\n", error);
  			herolte_log_first = 0;
-@@ -1621,8 +2309,8 @@ starlte_ufs_heartbeat(__unused void *arg, __unused wait_result_t wr)
+@@ -1621,8 +2301,8 @@ starlte_ufs_heartbeat(__unused void *arg, __unused wait_result_t wr)
  	static int chan;
  	for (int i = 0; i < 40; i++) {
  		(void)tsleep(&chan, PZERO, "ufshb", 15 * hz);
@@ -1183,7 +1365,7 @@ index bf7d0f0..5dc544e 100644
  		extern void starlte_brand_banner(bool full);
  		starlte_brand_banner(false);
  	}
-@@ -1638,6 +2326,10 @@ herolte_log_start(void)
+@@ -1638,6 +2318,10 @@ herolte_log_start(void)
  	if (kernel_thread_start(starlte_ufs_heartbeat, NULL, &thread) == KERN_SUCCESS) {
  		thread_deallocate(thread);
  	}
@@ -1194,7 +1376,7 @@ index bf7d0f0..5dc544e 100644
  	if (!su.writable) {
  		/* Read-only root: no flash log, but sample the processes named
  		 * in boot-arg sweetsample (bsd/dev/sweet_sample.c). */
-@@ -1725,69 +2417,36 @@ restore:
+@@ -1725,69 +2409,36 @@ restore:
  static int
  herolte_ufs_init(void)
  {
@@ -1278,7 +1460,7 @@ index bf7d0f0..5dc544e 100644
  
  	su.bmajor = bdevsw_add(-1, &herolte_ufs_bdevsw);
  	if (su.bmajor < 0) {
-@@ -1800,12 +2459,11 @@ herolte_ufs_init(void)
+@@ -1800,12 +2451,11 @@ herolte_ufs_init(void)
  	su.bdev = makedev(su.bmajor, 0);
  	devfs_make_node(su.bdev, DEVFS_BLOCK, UID_ROOT, GID_OPERATOR, 0640, "ufsroot0");
  	devfs_make_node(makedev(su.cmajor, 0), DEVFS_CHAR, UID_ROOT, GID_OPERATOR, 0640, "rufsroot0");
@@ -1294,7 +1476,7 @@ index bf7d0f0..5dc544e 100644
  	herolte_log_start();
  	return 0;
  }
-@@ -1816,6 +2474,7 @@ void herolte_ufs_probe(void);
+@@ -1816,6 +2466,7 @@ void herolte_ufs_probe(void);
  void
  herolte_ufs_probe(void)
  {
@@ -1794,7 +1976,7 @@ index 3ac8fab..00077e4 100644
  	PE_parse_boot_argn("sdprobe", &mode, sizeof(mode));
  	PE_parse_boot_argn("sdhold", &hold, sizeof(hold));
 diff --git a/bsd/dev/starlte_touch.c b/bsd/dev/starlte_touch.c
-index cc08d33..a1251d9 100644
+index cc08d33..e81ae6e 100644
 --- a/bsd/dev/starlte_touch.c
 +++ b/bsd/dev/starlte_touch.c
 @@ -141,10 +141,11 @@ st_msleep(unsigned ms)
@@ -1951,7 +2133,7 @@ index cc08d33..a1251d9 100644
  	st_con_job.ms = v[4] < 50 ? 50 : v[4] > 5000 ? 5000 : (unsigned)v[4];
  	printf("STARLTE TOUCH: console %s %d,%d -> %d,%d (panel pixels) in %u ms\n", n == 2 ? "tap" : "swipe", st_con_job.x0,
  	    st_con_job.y0, st_con_job.x1, st_con_job.y1, n == 2 ? 70 : st_con_job.ms);
-@@ -1137,21 +1160,114 @@ hakios_input_console_button(const char *arg)
+@@ -1137,21 +1160,124 @@ hakios_input_console_button(const char *arg)
  	(void)st_con_start();
  }
  
@@ -1975,6 +2157,9 @@ index cc08d33..a1251d9 100644
 +	uint32_t chip, events_size;
 +	uint64_t irqs, frames, bad;
 +	struct a21s_mbox_event ev[A21S_MBOX_EVENTS];
++	uint64_t pad_hb[2];
++	volatile uint64_t xnu_hb;
++	uint64_t pad_tail[5];
 +};
 +
 +static void
@@ -2004,8 +2189,10 @@ index cc08d33..a1251d9 100644
 +	}
 +	printf("A21S INPUT: connected to Core-0 A21SMBOX at %#llx (chip=%u, irqs=%llu)\n",
 +	    pa, mb->chip, mb->irqs);
++	mb->xnu_hb = 1;
++	__asm__ volatile ("dsb sy" ::: "memory");
 +
-+	uint32_t tail = 0, last_chip = 0;
++	uint32_t tail = 0, last_chip = 0, hb_ticks = 0;
 +	uint64_t chord_at = 0;
 +	uint32_t down_mask = 0;
 +	for (;;) {
@@ -2051,6 +2238,11 @@ index cc08d33..a1251d9 100644
 +			printf("A21S INPUT: HX83112A touch controller %s (irqs=%llu frames=%llu)\n",
 +			    last_chip ? "online" : "offline", mb->irqs, mb->frames);
 +		}
++		if (++hb_ticks >= 100) {
++			hb_ticks = 0;
++			mb->xnu_hb = mb->xnu_hb + 1;
++			__asm__ volatile ("dsb sy" ::: "memory");
++		}
 +		st_msleep(2);
 +	}
 +}
@@ -2075,7 +2267,7 @@ index cc08d33..a1251d9 100644
  	    kernel_thread_start(st_script_thread, (void *)(uintptr_t)script, &thread) == KERN_SUCCESS) {
  		thread_deallocate(thread);
  	}
-@@ -1159,18 +1275,13 @@ starlte_touch_probe(void)
+@@ -1159,18 +1285,13 @@ starlte_touch_probe(void)
  	if (!on) {
  		return;
  	}
@@ -2329,7 +2521,7 @@ index c1c3929..eeb3a76 100644
  
  /*
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index b21a890..3eba52d 100644
+index b21a890..6a43e82 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
 @@ -2819,6 +2819,17 @@ cleanup_rosetta_fp:
@@ -2350,7 +2542,41 @@ index b21a890..3eba52d 100644
  
  	/*
  	 * mark as execed
-@@ -7079,6 +7090,37 @@ exec_extract_strings(struct image_params *imgp)
+@@ -6848,6 +6859,22 @@ sweet_exec_inject_init(void)
+ }
+ STARTUP(TUNABLES, STARTUP_RANK_MIDDLE, sweet_exec_inject_init);
+ 
++static bool
++sweet_path_is_app(const char *path)
++{
++	bool has_app = false;
++	for (const char *s = path; *s != 0; s++) {
++		if (s[0] == '.' && s[1] == 'a' && s[2] == 'p' && s[3] == 'p') {
++			if (s[4] == '/') {
++				has_app = true;
++			} else if (s[4] == 'e' && s[5] == 'x' && s[6] == '/') {
++				return false;
++			}
++		}
++	}
++	return has_app;
++}
++
+ static bool
+ sweet_exec_inject_env(struct image_params *imgp, char *env, size_t size)
+ {
+@@ -6884,7 +6911,9 @@ sweet_exec_inject_env(struct image_params *imgp, char *env, size_t size)
+ 			while (*p != 0 && *p != ' ' && *p != ';') {
+ 				p++;
+ 			}
+-			if ((size_t)(p - word) == namelen && namelen != 0 && strncmp(word, name, namelen) == 0) {
++			size_t wlen = (size_t)(p - word);
++			if ((wlen == namelen && namelen != 0 && strncmp(word, name, namelen) == 0) ||
++			    (wlen == 5 && strncmp(word, "@apps", 5) == 0 && sweet_path_is_app(path))) {
+ 				matched = true;
+ 			}
+ 		}
+@@ -7079,6 +7108,37 @@ exec_extract_strings(struct image_params *imgp)
  	}
  
  #if defined(ARM64_BOARD_CONFIG_SWEET) || defined(ARM64_BOARD_CONFIG_A5XELTE)
@@ -2897,10 +3123,10 @@ index 071fad1..57c1404 100644
  endif
  INCFLAGS_GEN	= -I$(SRCROOT)/$(COMPONENT) -I$(OBJROOT)/EXPORT_HDRS/$(COMPONENT)
 diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
-index 64e9675..27165d5 100644
+index 64e9675..edbf972 100644
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -183,37 +183,13 @@ TUNABLE(uint32_t, arm_diag, "diag", 0);
+@@ -183,38 +183,14 @@ TUNABLE(uint32_t, arm_diag, "diag", 0);
   * Naming "sweetdef" on the loader's line (sweetdef=0) leaves the line exactly as the loader gave it.
   */
  static const char starlte_default_bootargs[] =
@@ -2935,16 +3161,18 @@ index 64e9675..27165d5 100644
 -     * never come back on a phone), gov_policy=3 and ocp_guard=4 (above 1794 MHz), sgu_depth (measured harmful).
 -     */
 -    "cam_s9=7 cam_switch=1 sgu_irq=1 decmpfs_lz4=1 sweetatpath=1";
-+    "rd=ufsroot0 ufsroot=system ufsrw=1 rootrw=1 a21s_idmac=1 sweetreboot=86400 herolog=0 decmpfs_lz4=1 cpus=7 a21s_input=1 startouch=92 "
-+    "usb_gadget=5 usb_gadget_soc=exynos850 usb_gadget_clk=1 usb_muic=0 "
+-
++    "rd=ufsroot0 ufsroot=system ufsrw=1 rootrw=1 a21s_idmac=1 a21s_wdog=45 sweetwdog=90 sweetreboot=86400 herolog=0 decmpfs_lz4=1 cpus=7 a21s_input=1 startouch=92 "
++    "usb_gadget=5 usb_gadget_soc=exynos850 usb_gadget_clk=1 usb_muic=0 e850_muic=1 "
 +    "cs_enforcement_disable=1 ignition_level=1 launchd_unsecure_cache=1 cs_integrity_skip=1 persona_lax=1 sweetatpath=1 sweetacl=1 wdt=-1 "
 +    "debug=0xc serial=3 a5fb_keep_on=1 sweetfb_native=1 sweetfb_lw=720 sweetfb_lh=1600 sweetfb_noconsole=1 a5fb_noconsole=1 "
-+    "a5fb_hz=60 sweetfb_hz=60 sweetfb_relbuf=1 sweetfb_nowait=0 sbgl=0 sbmtl=1 sbshot=0 sbprof=0 sweetepoch=1794988800 "
-+    "sweetinject=/usr/lib/s.dylib,backboardd,Preferences;/usr/lib/m.dylib,SpringBoard,Preferences,InputUI,SBRendererService "
-+    "sgu_irq=1 sgu_pri=92 sgu_spin_us=20 sgu_nap_us=25 sgu_depth=256 sgu_flushred=1 sgu_prof=0 sbm_prof=0 extra_ram=1 extra_ram_mask=255 sweetspeed=467406277 vm_compression_limit=196608 sweetmemscale=4 sweethalt=1";
- 
++    "a5fb_hz=60 sweetfb_hz=60 sweetfb_relbuf=1 sbmtl=1 sweetepoch=1794988800 "
++    "sweetinject=/usr/lib/s.dylib,backboardd,Preferences;/usr/lib/m.dylib,SpringBoard,Preferences,InputUI,SBRendererService,@apps;/usr/lib/c.dylib,SpringBoard "
++    "sgu_irq=1 sgu_pri=92 sgu_spin_us=20 sgu_nap_us=25 sgu_depth=64 sgu_flushred=1 extra_ram=1 extra_ram_mask=255 sweetspeed=467422661 vm_compression_limit=196608 sweetmemscale=4 sweethalt=1 "
++    "scsc_wlan=8 wifi_dma_at=0xe9400000 abox=8 abox_rmem=1 sma1303=3 cp=7";
  static bool
  starlte_bootarg_sep(char c)
+ {
 diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
 index a54e779..8a2c2c3 100644
 --- a/osfmk/arm64/machine_routines.c

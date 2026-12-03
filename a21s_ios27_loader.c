@@ -321,6 +321,9 @@ struct a21s_mbox {
     uint32_t chip, events_size;
     uint64_t irqs, frames, bad;
     struct a21s_mbox_event ev[A21S_MBOX_EVENTS];
+    uint64_t pad_hb[2];
+    volatile uint64_t xnu_hb;
+    uint64_t pad_tail[5];
 } __attribute__((aligned(64)));
 
 static struct a21s_mbox a21s_mbox;
@@ -916,12 +919,47 @@ efi_status EFIAPI efi_main(efi_handle image, efi_system_table *st) {
 
     uint32_t auto_sec = parse_cmd_u32(ba->CommandLine, "a21s_autoreboot");
     uint64_t auto_deadline = auto_sec ? (read_cntvct() + (uint64_t)auto_sec * timer_hz()) : 0;
+    uint32_t wdog_sec = 45;
+    if (str_eq_n(ba->CommandLine, "a21s_wdog=0", 11)) {
+        wdog_sec = 0;
+    } else {
+        uint32_t parsed_wdog = parse_cmd_u32(ba->CommandLine, "a21s_wdog");
+        if (parsed_wdog != 0) wdog_sec = parsed_wdog;
+        for (const char *wp = ba->CommandLine; *wp; wp++) {
+            if ((wp == ba->CommandLine || wp[-1] == ' ') && str_eq_n(wp, "a21s_wdog=0", 11) &&
+                (wp[11] == 0 || wp[11] == ' ')) {
+                wdog_sec = 0;
+                break;
+            }
+        }
+    }
+    uint64_t hz = timer_hz();
+    uint64_t boot_deadline = wdog_sec ? (read_cntvct() + 90ULL * hz) : 0;
+    uint64_t hb_deadline = 0;
+    uint64_t next_hb_check = read_cntvct() + (hz / 2ULL);
+    uint64_t last_xnu_hb = 0;
 
     for (;;) {
         a21s_input_poll();
-        if (auto_deadline && read_cntvct() >= auto_deadline) {
-            *(volatile uint32_t *)(uintptr_t)PMU_SWRESET_PA = 2U;
-            __asm__ volatile("dsb sy; isb" ::: "memory");
+        uint64_t now_t = read_cntvct();
+        if (auto_deadline && now_t >= auto_deadline) {
+            swreset_reboot();
+        }
+        if (wdog_sec && now_t >= next_hb_check) {
+            next_hb_check = now_t + (hz / 2ULL);
+            uint64_t hb_pa = (uint64_t)(uintptr_t)&a21s_mbox.xnu_hb;
+            inval_dcache(hb_pa & ~63ULL, (hb_pa & ~63ULL) + 64ULL);
+            uint64_t cur_hb = a21s_mbox.xnu_hb;
+            if (cur_hb != 0) {
+                if (cur_hb != last_xnu_hb) {
+                    last_xnu_hb = cur_hb;
+                    hb_deadline = now_t + (uint64_t)wdog_sec * hz;
+                } else if (hb_deadline && now_t >= hb_deadline) {
+                    swreset_reboot();
+                }
+            } else if (boot_deadline && now_t >= boot_deadline) {
+                swreset_reboot();
+            }
         }
     }
 }

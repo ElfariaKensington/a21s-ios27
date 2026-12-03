@@ -9,7 +9,7 @@ export PATH="$B/bin:/opt/homebrew/bin:$PATH"
 export TOOLS_BIN="$B/bin"
 export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
 export KDKROOT="$B/fake-kdk/KDK.kdk"
-export NOWIFI=1
+export SCSC_WIFI=1
 
 xcrun clang --target=aarch64-unknown-windows -ffreestanding -fno-builtin -fno-stack-protector -fshort-wchar -mgeneral-regs-only -O1 \
   -c "$B/a21s_ios27_loader.c" -o "$B/out/loader.obj"
@@ -17,8 +17,8 @@ xcrun clang --target=aarch64-unknown-windows -ffreestanding -fno-builtin -fno-st
   /out:"$B/out/loader.efi" "$B/out/loader.obj"
 
 cd "$B/work"
-OS_PROFILE=ios-27 tools/ios27/build-xnu-ios.sh -j8
-K=$(OS_PROFILE=ios-27 tools/ios27/build-xnu-ios.sh --kernel-path)
+SCSC_WIFI=1 OS_PROFILE=ios-27 tools/ios27/build-xnu-ios.sh -j8
+K=$(SCSC_WIFI=1 OS_PROFILE=ios-27 tools/ios27/build-xnu-ios.sh --kernel-path)
 cp -f "$K" "$B/work/hakios-kernel"
 cp -f "$K" "$B/out/kernel.stripped"
 xcrun strip -x "$B/out/kernel.stripped"
