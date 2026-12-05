@@ -2946,10 +2946,9 @@ index 706488b..9de05b3 100644
  		}
  		uintptr_t src = s->kernelAddress();
 diff --git a/iokit/Kernel/arm/hid/SweetHID.cpp b/iokit/Kernel/arm/hid/SweetHID.cpp
-index 35091fa..e5a100c 100644
 --- a/iokit/Kernel/arm/hid/SweetHID.cpp
 +++ b/iokit/Kernel/arm/hid/SweetHID.cpp
-@@ -357,7 +357,7 @@ OSDefineMetaClassAndStructors(SweetHIDButtons, IOHIDEventService);
+@@ -357,7 +357,7 @@
   * (_UIEventHIDTouchEdgeTypeForHIDEvent); without it there is no home or
   * app-switcher gesture.
   */
@@ -2958,7 +2957,7 @@ index 35091fa..e5a100c 100644
  class SweetHIDTouch : public IOHIDEventService {
  	OSDeclareDefaultStructors(SweetHIDTouch);
  public:
-@@ -490,24 +490,21 @@ SweetHIDTouch::start(IOService *provider)
+@@ -490,24 +490,21 @@
  	int native = 0;
  	PE_parse_boot_argn("sweetfb_native", &native, sizeof(native));
  #if defined(ARM64_BOARD_CONFIG_STARLTE)
@@ -2993,7 +2992,7 @@ index 35091fa..e5a100c 100644
  		}
  	}
  #elif defined(ARM64_BOARD_CONFIG_HEROLTE)
-@@ -546,8 +543,8 @@ SweetHIDTouch::start(IOService *provider)
+@@ -546,8 +543,8 @@
  	/* The digitizer covers the main display (backboardd maps it 1:1). */
  	setProperty("DisplayIntegrated", kOSBooleanTrue);
  #if defined(ARM64_BOARD_CONFIG_STARLTE)
@@ -3004,7 +3003,7 @@ index 35091fa..e5a100c 100644
  #elif defined(ARM64_BOARD_CONFIG_HEROLTE)
  	setProperty("SurfaceWidth", (unsigned long long)(64 << 16), 32);	/* mm, 16.16 */
  	setProperty("SurfaceHeight", (unsigned long long)(113 << 16), 32);
-@@ -614,7 +611,8 @@ SweetHIDTouch::start(IOService *provider)
+@@ -614,7 +611,8 @@
  		IOLog("SWEET HID: touch registered as an absolute pointer (macOS): %dx%d panel, %dx%d shown strip at %d,%d; "
  		    "scroll %d px/line\n", fPanelW, fPanelH, fLogicalW, fLogicalH, -fOffX, -fOffY, fScrollStep);
  	} else {
@@ -3014,6 +3013,25 @@ index 35091fa..e5a100c 100644
  	}
  	return true;
  }
+@@ -1124,6 +1122,8 @@
+ 	collection->release();
+ }
+ 
++extern "C" void hakios_abox_volume_key(int key, int down);
++
+ /* key: 0 power (side button), 1 volume up, 2 volume down, 3 home */
+ extern "C" void
+ sweet_hid_key(int key, int down)
+@@ -1133,6 +1133,9 @@
+ 		kHIDUsage_Csmr_VolumeDecrement, kHIDUsage_Csmr_Menu,
+ 	};
+ 
++	if (key == 1 || key == 2) {
++		hakios_abox_volume_key(key, down);
++	}
+ 	if (gSweetButtons && key >= 0 && key < (int)(sizeof(usages) / sizeof(usages[0]))) {
+ 		gSweetButtons->key(usages[key], down != 0);
+ 	}
 diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
 index d1bbd4b..52cb72c 100644
 --- a/iokit/bsddev/IOKitBSDInit.cpp

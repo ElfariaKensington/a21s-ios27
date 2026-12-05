@@ -38,3 +38,19 @@ Requirements: rooted Galaxy A21s (`SM-A217F`) in Android (Magisk/KernelSU `su`) 
 - `scsc-driver/` — Samsung Exynos 850 SCSC WLBT (`mx140` + `slsi_wlan`) XNU glue (`wifi/lx/scsc/`), FreeBSD LinuxKPI header fixes (`nl80211.h`, `cfg80211.h`), and `mk-scsc-wlan.sh`.
 - `patches/` — Clean diffs against `Scion-Project/scion-kernel` (`scion-kernel-a21s.patch`), XNU `12377.121.6` (`xnu-12377-a21s.patch`), and Exynos 850 SCSC WLAN (`scsc-wlan-src.patch`).
 - `recovered-a21s/a21s/` — Stage 1 dual-boot loader and `a21s-install.py`.
+
+## Phone call audio
+
+After preparing a clean Scion checkout with `./install.sh --setup-sources`, run
+`./build_call_audio_a21s.sh` to build the call audio binaries in `out/call-audio/`.
+Use an A21s kernel built with `patches/xnu-12377-a21s.patch`, which connects
+the hardware volume keys to call gain.
+
+On the A21s test root with the CoreTelephony launch job already configured,
+install `telephonyd` and `volte_call` under `/usr/local/bin`. Install
+`libhakios.callroute.dylib` and `m.dylib` under `/usr/lib`. Restart the phone
+services and SpringBoard after installing the four binaries together.
+
+Phone calls start on the receiver. The Speaker button switches the ABOX output
+during the call, and the hardware volume keys adjust the call gain. SpringBoard
+uses the system volume controls.
