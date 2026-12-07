@@ -20,6 +20,7 @@ __pycache__/
 # Large local workspaces, upstream checkouts, device backups, and build outputs
 work/
 refs/
+/refs
 inputs/
 out/
 bin/
@@ -47,3 +48,7 @@ recovered-a21s/a21s/tools/ondevice/iosfile
 **/network2
 **/mac.info
 recovered-a21s/a21s/tools/ondevice/iosdelta-mac
+*.elf
+*.apfs
+ipa-installer/out/
+!recovery/var16.template

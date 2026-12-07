@@ -125,17 +125,30 @@ void stage1_main(u64 dtb, u64 el) {
         }
     }
     kprintf("\nVol+ = next   Vol- = boot   (auto in %d s)\n", COUNTDOWN_MS / 1000);
-    u64 t0 = ms_now(); int lastsec = -1, lastup = 0, lastdn = 0;
+    u64 deadline = ms_now() + COUNTDOWN_MS;
+    u64 last_up_ms = 0, last_dn_ms = 0;
+    int lastsec = -1, lastup = key_volup(), lastdn = key_voldown();
+    int redraw = 1;
     for (;;) {
-        u64 el_ms = ms_now() - t0;
-        int sec = (COUNTDOWN_MS - (int)el_ms) / 1000 + 1;
+        u64 now = ms_now();
         int up = key_volup(), dn = key_voldown();
-        if (up && !lastup) { sel = (sel + 1) % 3; t0 = ms_now() + 4000; sec = -1; }
-        if (dn && !lastdn) break;
-        lastup = up; lastdn = dn;
-        if (el_ms >= COUNTDOWN_MS) break;
-        if (sec != lastsec || up || dn) {
+        if (up && !lastup && (last_up_ms == 0 || now - last_up_ms >= 150)) {
+            sel = (sel + 1) % 3;
+            deadline = now + COUNTDOWN_MS;
+            last_up_ms = now ? now : 1;
+            redraw = 1;
+        }
+        if (dn && !lastdn && (last_dn_ms == 0 || now - last_dn_ms >= 150)) {
+            last_dn_ms = now ? now : 1;
+            break;
+        }
+        lastup = up;
+        lastdn = dn;
+        if (now >= deadline) break;
+        int sec = (int)((deadline - now + 999) / 1000);
+        if (sec != lastsec || redraw) {
             lastsec = sec;
+            redraw = 0;
             int c = 0, r = 30;
             con_at(c, r);
             for (int i = 0; i < 3; i++) {
@@ -146,9 +159,10 @@ void stage1_main(u64 dtb, u64 el) {
                 con_color(0xffffffff, 0xff000000);
                 kputs("\n");
             }
-            kprintf("\nkeys: up=%d dn=%d  gpa0=%02x gpa1=%02x  t=%d   \n", up, dn, r32(GPIO_ALIVE + 4) & 0xff, r32(GPIO_ALIVE + 0x24) & 0xff, sec < 0 ? 0 : sec);
+            kprintf("\nkeys: up=%d dn=%d  gpa0=%02x gpa1=%02x  t=%d   \n", up, dn, r32(GPIO_ALIVE + 4) & 0xff, r32(GPIO_ALIVE + 0x24) & 0xff, sec);
             loglen = menu_log_mark;
         }
+        mdelay(10);
     }
     kprintf("\nBooting: %s\n", names[sel]);
     struct part *p = gpt_find(parts_for[sel]);

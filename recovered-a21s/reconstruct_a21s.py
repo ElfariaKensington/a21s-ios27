@@ -39,7 +39,7 @@ BASE_REPO = Path("/Users/user/a21s-ios27/refs/ios-s9plus-exynos")
 
 T1_PATH = Path(
     "/Users/user/.claude/projects/"
-    "-Users-elfaria-Library-Application-Support-Claude-scratch-workspaces-"
+    "-Users-user-Library-Application-Support-Claude-scratch-workspaces-"
     "08eacc8d-d6ca-4f74-ace5-3c812fe5fa9a-425df394-0782-4bca-8a2c-2ffb8039b89f-"
     "scratch-2026-11-10-70d4e8/0e7410ee-abf6-4602-b241-56feb16d5e32.jsonl"
 )

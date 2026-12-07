@@ -1,0 +1,1930 @@
+diff --git a/configs/a21s_defconfig b/configs/a21s_defconfig
+new file mode 100644
+index 00000000..e59d84e8
+--- /dev/null
++++ b/configs/a21s_defconfig
+@@ -0,0 +1,32 @@
++# HakiOS configuration for Samsung Galaxy A21s (SM-A217F, Exynos 850 / S5E3830) on iOS 16.5 (20F66)
++CONFIG_FIRMWARE="device"
++CONFIG_CPUS=7
++CONFIG_BOOTCPU=1
++CONFIG_UFS=2
++
++# Exclude Qualcomm-only radio/modem/audio/GPU drivers so Exynos 850 SCSC/Shannon/ABOX own their subsystems cleanly
++# CONFIG_HAKIOS_WIFI is not set
++# CONFIG_HAKIOS_MODEM is not set
++# CONFIG_HAKIOS_QMI is not set
++# CONFIG_HAKIOS_ADSP is not set
++# CONFIG_HAKIOS_SOUND is not set
++# CONFIG_HAKIOS_MIC is not set
++# CONFIG_HAKIOS_SPEAKER is not set
++# CONFIG_HAKIOS_ADRENO is not set
++# CONFIG_HAKIOS_BCM4361_BT is not set
++
++# Enable all Galaxy A21s Exynos 850 kernel drivers
++CONFIG_HAKIOS_WIFI_STA=y
++CONFIG_HAKIOS_EXYNOS_PCIE=y
++CONFIG_HAKIOS_BRCMFMAC=y
++CONFIG_HAKIOS_USB_GADGET=y
++CONFIG_HAKIOS_EXYNOS_USB=y
++CONFIG_HAKIOS_EXYNOS_ACPM=y
++CONFIG_HAKIOS_EXYNOS_HSI2C=y
++CONFIG_HAKIOS_MAX98512=y
++CONFIG_HAKIOS_GUARD=y
++CONFIG_HAKIOS_EXYNOS_ABOX=y
++CONFIG_HAKIOS_SHANNON=y
++CONFIG_HAKIOS_MALI=y
++CONFIG_HAKIOS_CAMERA=y
++CONFIG_HAKIOS_UFS=y
+diff --git a/drivers/audio/abox/hakios.exynos_abox.h b/drivers/audio/abox/hakios.exynos_abox.h
+new file mode 100644
+index 00000000..4ebfed6c
+--- /dev/null
++++ b/drivers/audio/abox/hakios.exynos_abox.h
+@@ -0,0 +1,321 @@
++/*
++ * ABOX, the Exynos 9810's audio block, as the Galaxy S9's speaker path (drivers/audio/abox/hakios.exynos_abox.c, boot-arg
++ * abox=N): memory -> RDMA0 -> SPUS (ABOX's stream bus) -> SIFS0 -> UAIF1 (I2S, ABOX the master) -> the two MAX98512
++ * amplifiers. ABOX's own CPU stays off ("bypass"): the AP programs what Samsung's ABOX firmware (calliope) would.
++ *
++ * This header is two things: the amplifiers' driver's way in (the hook below), and ABOX's registers as far as they are
++ * known, each marked FACT (read in the S9 kernel's source, file named) or INFERRED (worked out; why is said) -- the
++ * record for a firmware mode of the same driver and for an open ABOX firmware. The GPL source was read for these facts;
++ * nothing of it is copied.
++ *
++ * THE FORMAT ON UAIF1 (what the amplifiers' driver must match). From Samsung's machine driver (exynos9810_madera.c,
++ * the "UAIF1" link: SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBS_CFS) and the defaults of ABOX's
++ * driver, which UAIF1 gets when nothing in user space says otherwise (abox.c: every SIF at 48000 Hz, S16, 2 channels;
++ * abox_if.c: the UAIF's width, channels and rate follow them):
++ *   - I2S (Philips): two slots a frame, LRCLK low for the left slot (slot 0), high for the right (slot 1); each sample's
++ *     MSB one BCLK after the LRCLK edge
++ *   - NB_NF: data changes on BCLK's falling edge and is sampled on its rising edge; LRCLK not inverted. In ABOX's terms
++ *     UAIF1_CTRL1 BCLK_POLARITY = 1, WS_POLAR = 0, WS_MODE = 0 (abox_if.c, abox_uaif_set_fmt)
++ *   - CBS_CFS: ABOX drives BCLK and LRCLK; the amplifiers are slaves (max98512.c: PCM_MASTER_MODE slave)
++ *   - 48 kHz, 2 slots of 16 bits, S16: BCLK = 32 x fs = 1.536 MHz, LRCLK = 48 kHz (max98512.c's BCLK/LRCLK ratio for
++ *     2 x 16: BSEL 32)
++ *   - slot 0 (left) is for the amplifier at 0x39, slot 1 (right) for the one at 0x3A (the device tree's max98512@39,
++ *     maxim,mono_stereo = 1; max98512.c: the left chip takes PCM channel 0, the right channel 1)
++ * Android's user space can set other widths through the "UAIF1 width/channel/rate" controls; nothing in the kernel's
++ * source does, and that is not followed here. The hook passes the numbers, so an amplifier driver can check them.
++ */
++#ifndef _SYS_HAKIOS_EXYNOS_ABOX_H_
++#define _SYS_HAKIOS_EXYNOS_ABOX_H_
++
++#include <stdint.h>
++#include <sys/hakios.exynos_soc.h>
++#define HAKIOS_ABOX_RATE                48000u
++#define HAKIOS_ABOX_SLOT_BITS           16u
++#define HAKIOS_ABOX_CHANNELS            2u
++
++#ifdef KERNEL
++/*
++ * The speaker amplifiers' driver (another file) registers itself here. start() is called once UAIF1's BCLK and LRCLK
++ * run (RDMA0 feeding it, silence at first) and stop() before they stop; both from the driver's own thread, which may
++ * sleep. With none registered, the stream runs and the log says that nothing can be heard.
++ */
++struct hakios_abox_amp {
++	const char *name;
++	int (*start)(uint32_t rate, uint32_t slot_bits, uint32_t channels);   /* after UAIF1's clocks run; 0 or an errno */
++	void (*stop)(void);                                                    /* before they stop */
++	void (*status)(const char *when);   /* may be NULL: what the amplifiers say of themselves, into the log */
++};
++void hakios_abox_set_amp(const struct hakios_abox_amp *amp);              /* NULL: none */
++
++void hakios_exynos_abox_init(void);    /* boot-arg abox=N on the Galaxy S9: the first N steps of ABOX's speaker path */
++void hakios_exynos_abox_quiesce(void); /* loader_return(): RDMA0 and UAIF1 stopped, if they run */
++void hakios_abox_console(const char *arg);      /* the USB console's "abox" (hakios.dwc3.c): status, tone, r, w, set */
++/*
++ * The headphones (hakios.cs47l93.c, cs47l93_hp=1): true asks for iOS's sound on UAIF0 (the codec's AIF1) instead of the
++ * amplifiers, false gives it back. Waits (200 ms at most) for step 8's loop to have done it; false if it has not (no
++ * stream for iOS: abox=8 not running).
++ */
++#include <stdbool.h>
++bool hakios_abox_headphones(bool on);
++#endif
++
++/*
++ * ---- Where things are (FACT: the S9's device tree, exynos9810-starlte_eur_open_26.dts) ----------------------------------
++ */
++#define ABOX_SFR_PA             ((uint32_t)EXYNOS_ABOX_SFR_PA)     /* abox@17c50000 "sfr", 64 KB */
++#define ABOX_SYSREG_PA          ((uint32_t)EXYNOS_ABOX_SYSREG_PA)     /* ... "sysreg": SYSREG_AUD */
++#define ABOX_SRAM_PA            ((uint32_t)EXYNOS_ABOX_SRAM_PA)     /* ... "sram", 0x31000 bytes: the CPU's memory (unused in bypass) */
++#define ABOX_GICD_PA            ((uint32_t)EXYNOS_ABOX_GICD_PA)     /* abox_gic: ABOX's own GIC-400 (unused in bypass) */
++#define ABOX_CMU_PA             ((uint32_t)EXYNOS_CMU_AUD_PA)     /* CMU_AUD (cal-if/exynos9810/cmucal-sfr.c: SFR_BLOCK(AUD), 0x8000) */
++#define ABOX_GPIO_PA            ((uint32_t)EXYNOS_GPIO_AUD_PA)     /* pinctrl@17C60000: gpb0, gpb1, gpb2 (GPIO_AUD) */
++#define ABOX_SYSMMU_PA          ((uint32_t)EXYNOS_ABOX_SYSMMU_PA)     /* sysmmu@17E00000, "Abox", ABOX's iommus */
++#define ABOX_PMU_PA             ((uint32_t)EXYNOS_PMU_PA)     /* the PMU (system-controller@14060000) */
++/* abox_rmem (the device tree's reserved-memory for ABOX, 0xFB200000 + 0x2800000): below 4 GB, kept out of UEFI and XNU
++ * by the loader (starlte's keep_out); the ring goes at its start when no RAM below 4 GB is the kernel's */
++#define ABOX_RMEM_PA            0xE6C00000u
++#define ABOX_RMEM_SIZE          0x02800000u
++#define ABOX_DTZPC_ARG          EXYNOS_ABOX_ABOX_DTZPC_ARG     /* pd-aud's need_smc: the DTZPC restore's argument */
++
++/*
++ * ---- PMU (FACT: Exynos 850 / S5E3830 aud_on + abox_runtime_resume) --------------------------------------------------------
++ */
++#define PMU_AUD_CONFIGURATION   EXYNOS_ABOX_PMU_AUD_CONFIGURATION          /* [0] = 0x1 on, 0 off */
++#define PMU_AUD_STATUS          EXYNOS_ABOX_PMU_AUD_STATUS          /* [0] == 0x1 when on, 0 when off */
++#define PMU_AUD_MASK            0x1u
++#define PMU_GPIO_MODE_ABOX      EXYNOS_ABOX_PMU_GPIO_MODE_ABOX
++#define PMU_PAD_RETENTION_ABOX  EXYNOS_ABOX_PMU_PAD_RETENTION_ABOX          /* PAD_RETENTION_AUD_OPTION (0x20A0): bit 11 releases retention */
++#define PMU_PAD_RELEASE         (1u << 11)
++#define PMU_ABOX_CPU_CONFIG     EXYNOS_ABOX_PMU_ABOX_CPU_CONFIG          /* ABOX_CPU0_CONFIGURATION: bit 0 */
++#define PMU_ABOX_CPU_STATUS     EXYNOS_ABOX_PMU_ABOX_CPU_STATUS          /* bit 0 */
++#define PMU_ABOX_CPU_OPTION     EXYNOS_ABOX_PMU_ABOX_CPU_OPTION          /* bit 0: ENABLE_CPU */
++#define PMU_ABOX_CPU_ENABLE     EXYNOS_ABOX_PMU_ABOX_CPU_ENABLE
++#define PMU_ABOX_CPU_STANDBY    EXYNOS_ABOX_PMU_ABOX_CPU_STANDBY
++#define PMU_ABOX_CPU1_CONFIG    0x2E00u
++#define PMU_ABOX_CPU1_OPTION    0x2E20u
++/* After AUD_STATUS reads on, the CAL makes SMC 0x82000410 (SMC_CMD_PREAPRE_PD_ONOFF, linux/smc.h) with (1, 0x17C10204):
++ * the DTZPC restore (exynos-el3_mon.c, exynos_pd_tz_restore), before any of the block's registers is touched. */
++#define ABOX_SMC_PD_ONOFF       0x82000410u
++
++/*
++ * ---- CMU_AUD (FACT: cal-if/exynos9810/cmucal-sfr.c, -node.c, -qch.c, -vclklut.c; ra.c for the sequences) ------------------
++ * PLL_AUD is a PLL_1031X fed by OSCCLK_AUD, 26 MHz: Fout = 26 MHz x (M + K/65536) / (P x 2^S). For 48 kHz the BSP's
++ * table has M 45, P 1, S 0, K 24319: 1179.648040 MHz (abox.h AUD_PLL_RATE_HZ_FOR_48000).
++ */
++#define CMU_PLL_LOCKTIME        EXYNOS_ABOX_CMU_PLL_LOCKTIME          /* [19:0]: P x 500 for a PLL with K (pll_spec.c: PLL_1031X flock_time 500) */
++#define CMU_PLL_CON0            EXYNOS_ABOX_CMU_PLL_CON0          /* Exynos 850 PLL_CON3_PLL_AUD (+0x10c): S [2:0], P [13:8], M [25:16], STABLE 29, ENABLE 31 */
++#define CMU_PLL_CON3            EXYNOS_ABOX_CMU_PLL_CON3          /* Exynos 850 PLL_CON5_PLL_AUD (+0x114): K [15:0], signed */
++#define PLL_MUX_SEL             0u              /* Exynos 850: PLL_CON3 (+0x10c) has no MUX_SEL at bit 4 (reads 0) */
++#define PLL_MUX_BUSY            (1u << 7)
++#define PLL_STABLE              (1u << 29)
++#define PLL_ENABLE              (1u << 31)
++#define PLL_AUD_M               119u
++#define PLL_AUD_P               3u
++#define PLL_AUD_S               0u
++#define PLL_AUD_K               6494u
++#define PLL_AUD_LOCK            500u
++/* dividers: DIVRATIO (the ratio less one) in the low bits, BUSY bit 16, ENABLE_AUTOMATIC_CLKGATING bit 28 */
++#define CMU_DIV_AUDIF           EXYNOS_ABOX_CMU_DIV_AUDIF          /* [8:0] DIV_CLK_AUD_AUDIF from PLL_AUD: abox's "audif" */
++#define CMU_DIV_BUS             EXYNOS_ABOX_CMU_DIV_BUS          /* [3:0] DIV_CLK_AUD_BUSD from PLL_AUD: ABOX's ACLK */
++#define CMU_DIV_BUSP            EXYNOS_ABOX_CMU_DIV_BUSP          /* [3:0] DIV_CLK_AUD_BUSP from PLL_AUD: the block's APB */
++#define CMU_DIV_PLL             EXYNOS_ABOX_CMU_DIV_PLL          /* [3:0] DIV_CLK_AUD_CPU */
++#define CMU_DIV_UAIF1           EXYNOS_ABOX_CMU_DIV_UAIF1          /* [9:0] DIV_CLK_AUD_UAIF1 from DIV_CLK_AUD_AUDIF: UAIF1's BCLK */
++#define CMU_MUX_CPU             EXYNOS_ABOX_CMU_MUX_CPU          /* MUX_CLK_AUD_CPU (not touched) */
++#define CMU_MUX_UAIF1           EXYNOS_ABOX_CMU_MUX_UAIF1          /* [0]: 0 DIV_CLK_AUD_UAIF1, 1 IOCLK_AUDIOCDCLK1; BUSY 16 */
++#define CMU_DIV_BUSY            EXYNOS_ABOX_CMU_DIV_BUSY
++/* Exynos 850 rates under PLL_AUD = 1,032,192,118 Hz (14 x 73.728 MHz) */
++#define AUD_DIV_BUS             1u              /* /2 = 516.096 MHz */
++#define AUD_DIV_BUSP            5u              /* /6 = 172.032 MHz */
++#define AUD_DIV_AUDIF           13u             /* /14 = 73.728 MHz */
++#define AUD_DIV_UAIF1           47u             /* /48 = 1.536 MHz */
++/* Q-channels on Exynos 850 CMU_AUD (0x14A00000) */
++#define CMU_QCH_DUMMY           0x3000          /* ABOX_QCH_CPU */
++#define CMU_QCH_ACLK            0x3010          /* ABOX_QCH_ACLK */
++#define CMU_QCH_BCLK1           0x3018          /* ABOX_QCH_BCLK1 */
++#define CMU_QCH_CCLK_ASB        0x3034          /* ABOX_QCH_CCLK_ASB */
++#define CMU_QCH_GPIO            0x3040          /* GPIO_AUD_QCH */
++#define CMU_QCH_LHM_AXI_P       0x3044          /* LHM_AXI_P_AUD_QCH */
++#define CMU_QCH_LHS_AXI_D       0x3048          /* LHS_AXI_D_AUD_QCH */
++#define CMU_QCH_SYSMMU          0x3060          /* SYSMMU_AUD_QCH_S1 */
++#define CMU_QCH_SYSREG          0x3064          /* SYSREG_AUD_QCH */
++#define QCH_ENABLE              (1u << 0)
++#define QCH_CLOCK_REQ           (1u << 1)
++#define CMU_CONTROLLER_OPTION   0x0800          /* [29:28] kept by the CAL across power-down (aud_save) */
++#define CMU_HCHGEN_CLKMUX       0x0600          /* MUX_CLKCMU_AUD_CPU_USER */
++
++/*
++ * ---- SYSREG_AUD (FACT: Exynos 850 abox_runtime_resume) --------------------------------------------------------------------
++ */
++#define SYSREG_DRCG_EN          0x0104          /* BUS_COMPONENT_DRCG_EN */
++#define SYSREG_ARAM_CTRL        0x040C          /* Exynos 850 "aram mode" quirk (abox.c:77,2661): write 0 for DRAM DMA */
++#define SYSREG_MISC_CON0        0x0600          /* abox_runtime_resume writes 1 */
++#define SYSREG_MISC_STAT0       0x0604
++#define SYSREG_MISC_STAT1       0x0628
++#define SYSREG_MISC_CON1        0x0640          /* abox_runtime_resume writes 1 */
++
++/*
++ * ---- GPIO_AUD, bank gpb1 (FACT: pinctrl-exynos.c exynos9810_pin_banks1, bank_type_6; the device tree's aud-i2s1-bus) -----
++ * gpb1-0..3 are UAIF1's pins: function 2 and pud 1 when in use ("default"), function 0 and pud 1 when idle ("sleep").
++ * Every field 4 bits a pin but DAT (1) and CONPDN (2).
++ */
++#define GPIO_GPB1               0x0020
++#define GPIO_CON                0x00
++#define GPIO_DAT                0x04
++#define GPIO_PUD                0x08
++#define GPIO_DRV                0x0C
++#define GPIO_CONPDN             0x10
++#define GPIO_PUDPDN             0x14
++#define UAIF1_PINS_MASK         0xFFFFu         /* pins 0..3 */
++#define UAIF1_PINS_FUNC         0x2222u
++#define UAIF1_PINS_IDLE         0x0000u
++#define UAIF1_PINS_PUD          0x1111u
++
++/*
++ * ---- ABOX's SysMMU (FACT: drivers/iommu/exynos-iommu.h, -reg.h) -----------------------------------------------------------
++ * Linux's values: CTRL_ENABLE 0x5, CTRL_BLOCK 0x7, CTRL_DISABLE 0x0, CTRL_BLOCK_DISABLE 0x3 (what its runtime suspend
++ * leaves). So bit 2 is set exactly in the translating states and bit 1 in the blocked ones (INFERRED from those four
++ * values); MMU_STATUS bit 0 says blocked (sysmmu_block() waits for it).
++ */
++#define MMU_CTRL                0x000
++#define MMU_CFG                 0x004
++#define MMU_STATUS              0x008
++#define MMU_VERSION             0x034
++#define MMU_PT_BASE             0x00C           /* REG_PT_BASE_PPN: the page table's page number (exynos-iommu.h) */
++#define MMU_CTRL_TRANSLATE      (1u << 2)
++#define MMU_CTRL_BLOCK          (1u << 1)
++#define MMU_CTRL_DISABLE        0x0u
++
++/*
++ * ---- ABOX's own registers (FACT: abox.h, the 9810's side of it; abox.c's regmap defaults abox_reg_defaults_9810) ---------
++ */
++#define ABOX_IP_INDEX           0x0000          /* reads 0x41424F58, "ABOX" */
++#define ABOX_IP_INDEX_VALUE     0x41424F58u
++#define ABOX_VERSION            0x0004
++#define ABOX_SYSPOWER_CTRL      0x0010          /* bit 0; never written by Linux */
++#define ABOX_SYSPOWER_STATUS    0x0014
++#define ABOX_SYSTEM_CONFIG0     0x0020          /* resets to 0x4444 */
++#define ABOX_REMAP_MASK         0x0024          /* 0xFFF00000 */
++#define ABOX_REMAP_ADDR         0x0028          /* 0x17D00000: the CPU's address 0 is the SRAM */
++#define ABOX_DYN_CLOCK_OFF      0x0030          /* [30:0], resets to 0x7FFFFFFF */
++#define ABOX_QCHANNEL_DISABLE   0x0038          /* bit = enum qchannel: 0 CA7, 1 ACLK, 2..5 BCLK_UAIF0..3, 6 BCLK_DSIF ... */
++#define QCHANNEL_ACLK           (1u << 1)       /* 1: ABOX's bus clock never gated (the T570 work keeps it so while it plays) */
++#define QCHANNEL_BCLK_UAIF1     (1u << 3)       /* 1: never gated. Samsung sets it for UAIF0 (the codec) while it plays */
++#define ABOX_ROUTE_CTRL0        0x0040          /* UAIFn SPK at [4n+3:4n]: 1 SIFS0, 2 SIFS1, 3 SIFS2, 12 SIFMS; DSIF [23:20] */
++#define ROUTE_UAIF1_SHIFT       4
++#define ROUTE_SIFS0             1u
++#define ROUTE_SIFS1             2u
++#define ABOX_ROUTE_CTRL1        0x0044          /* NSRCn [4n+3:4n], SPUSM [19:16] */
++#define ABOX_ROUTE_CTRL2        0x0048          /* RSRCn [4n+3:4n]: 1..3 SIFS0..2, 8..11 NSRC0..3 */
++#define ABOX_SPUS_CTRL0         0x0200          /* ABOX v2.3: chain 0 at [7:0]: IN [6:5] (0 RDMA0), OUT [4:1] (1 SIFS0,
++                                                 * 2 SIFS1), ASRC bit 0 (off/on) */
++#define SPUS_CHAIN_MASK         0xFFu
++#define SPUS_IN_SIFSM           (1u << 5)
++#define SPUS_OUT_SIFS0          (1u << 1)
++#define SPUS_OUT_SIFS1          (2u << 1)
++#define SPUS_ASRC_ON            (1u << 0)
++#define ABOX_SPUS_CTRL1         0x0204          /* ABOX v2.3: MIXP_FORMAT [4:0] (SIFS0), SIFS_OUT1_SEL [15:12] (0 SPUS OUT0) */
++#define SPUS_MIXP_FORMAT_MASK   0x1Fu
++#define SPUS_SIFS1_SEL_SHIFT    12
++#define SPUS_SIFS1_SEL_MASK     (0xFu << 12)
++#define ABOX_SPUS_CTRL2         0x0208          /* MIXP_FLUSH bit 0: written 1 before the mixer comes up and after it goes */
++#define ABOX_SPUS_CTRL3         0x020C          /* SIFS1_FLUSH 0, SIFS2_FLUSH 1, SIFM_FLUSH 2 */
++#define ABOX_SPUS_SIFS_CNT0     0x0280          /* SIFS0/1 counts: only for SIFS looped to NSRC (capture) */
++/*
++ * SPUS's sample banks: the piece of ABOX's own buffer memory each RDMA (and the ASRCs, the mixer) fills ahead of SPUS.
++ * FACT that they are there on the 9810 and reset to 0: abox.c's abox_reg_defaults_9810 lists 0x0220-0x023C, 0x0240 and
++ * 0x0260 with 0, and neither abox_readable_reg() nor abox_writeable_reg() takes them, so the 9810's AP never reads or
++ * writes them (calliope does, or nobody). FACT of the fields, from Samsung's next ABOX driver (the Galaxy S10's kernel,
++ * github.com/ivanmeler/android_kernel_samsung_beyondlte, sound/soc/samsung/abox/abox_soc.h, whose "ABOX version below
++ * 2.0.0" branch is the 9810's: its Kconfig gives SOC_EXYNOS9810 ABOX version 0x10100): SPUS_SBANK_RDMAn at 0x0220 + 4n,
++ * SBANK_ASRC at 0x0240, SBANK_MIXP at 0x0260; SIZE [29:20] in 16-byte units, STR [13:4]. There the AP sets an RDMA's SIZE
++ * itself before each stream (abox_cmpnt_v20.c abox_cmpnt_adjust_sbank(): 128 bytes for periods of 10 ms or less, else
++ * 512), keeping STR. INFERRED: a SIZE of 0 gives the RDMA nowhere to put what it reads, so in bypass the driver sets
++ * RDMA0's (abox_sbank=, 512 bytes, as Samsung does for our 10.7 ms periods) when it reads 0.
++ */
++#define ABOX_SPUS_SBANK_RDMA(n) (0x0220 + 4 * (n))
++#define ABOX_SPUS_SBANK_ASRC0   0x0240
++#define ABOX_SPUS_SBANK_MIXP    0x0260
++#define SBANK_SIZE_SHIFT        20
++#define SBANK_SIZE_MASK         (0x3FFu << SBANK_SIZE_SHIFT)
++#define SBANK_STR_MASK          (0x3FFu << 4)
++#define SBANK_BYTES(v)          ((((v) & SBANK_SIZE_MASK) >> SBANK_SIZE_SHIFT) * 16u)
++#define ABOX_UAIF_CTRL0(n)      (0x0500 + 0x10 * (n))  /* resets to 0x01000010 */
++#define ABOX_UAIF_CTRL1(n)      (0x0504 + 0x10 * (n))  /* resets to 0 */
++#define ABOX_UAIF_STATUS(n)     (0x050C + 0x10 * (n))  /* ERROR_OF_SPK bit 0, ERROR_OF_MIC bit 1 */
++/* UAIF CTRL0: START_FIFO_DIFF_MIC [31:28], START_FIFO_DIFF_SPK [27:24], DATA_MODE 4, IRQ_MODE 3, MODE 2 (1: master,
++ * CBS_CFS), MIC_ENABLE 1, SPK_ENABLE 0. Playback starts with SPK_ENABLE = 1 (the trigger) and stops with it 0 (shutdown) */
++#define UAIF_MODE_MASTER        (1u << 2)
++#define UAIF_SPK_ENABLE         (1u << 0)
++/* UAIF CTRL1: FORMAT [28:24], BCLK_POLARITY 23, WS_MODE 22 (0 I2S, 1 DSP_A), WS_POLAR 21, SLOT_MAX [20:18] (channels - 1),
++ * SBIT_MAX [17:12] (width - 1), VALID_STR [11:6], VALID_END [5:0] (0 and 0 for two channels, width - 1 otherwise) */
++#define UAIF_FORMAT_SHIFT       24
++#define UAIF_BCLK_POLARITY      (1u << 23)
++#define UAIF_WS_DSP_A           (1u << 22)
++#define UAIF_WS_POLAR           (1u << 21)
++#define UAIF_SLOT_MAX_SHIFT     18
++#define UAIF_SBIT_MAX_SHIFT     12
++/* the format code ABOX uses for a stream (abox.h abox_get_format()): channels - 1 in [2:0], width in [4:3] (1 16-bit,
++ * 2 24-bit, 3 32-bit). 16-bit stereo: 0x9. UAIF CTRL1 FORMAT, SPUS MIXP_FORMAT and SPUM RECP_SRC_FORMAT take it */
++#define ABOX_FORMAT(width, channels)    ((uint32_t)((channels) - 1) | ((width) == 16 ? 1u << 3 : (width) == 24 ? 2u << 3 : 3u << 3))
++
++/*
++ * RDMAn at 0x1000 + 0x100 n (RDMA0: 0x17C51000, the device tree's abox_rdma@17c51000).
++ *   FACT (abox.h, abox_rdma.c, abox.c):
++ *     CTRL0 0x00      ENABLE bit 0; the AP waits up to 40 ms after a stop for it to read 0 (abox_rdma_disable_barrier)
++ *     CTRL1 0x04      no field is named
++ *     BUF_STR 0x08, BUF_END 0x0C, BUF_OFFSET 0x10, STR_POINT 0x14   named, no field
++ *     VOL_FACTOR 0x18 [23:0] a volume (DMA_VOL_FACTOR_MAX_STEPS 0xFFFFFF); RDMA3's resets to 0
++ *     VOL_CHANGE 0x1C, SBACK_LIMIT 0x20   named, no field
++ *     STATUS 0x30     PROGRESS bit 31; RBUF_OFFSET [28:16] in 16-byte units; RBUF_CNT [12:0] in bytes: the position the
++ *                     AP reports is offset + count, the offset taken as the start of the period being read (the S10's
++ *                     header gives [27:16] and [11:0] for ABOX below 2.0.1: the same for any ring under 64 KB and
++ *                     periods under 4 KB, as here)
++ *     the RDMA raises "buffer empty" to ABOX's GIC (IPC id RDMA0_BUF_EMPTY 0xB), the period's end as the AP takes it
++ *     the firmware is told, for a stream: PCM_SET_BUFFER (the buffer's address as ABOX sees it, the period's bytes, the
++ *     number of periods), PCM_PLTDAI_HW_PARAMS (rate, bit depth, channels), PCM_PLTDAI_TRIGGER (1/0), and answers
++ *     with the position as an address (PCM_PLTDAI_POINTER)
++ *   FACT from the S10's ABOX driver (abox_soc.h, as above; the field has no version condition there): CTRL0 BURST_LEN
++ *   [22:19], which the AP sets before each stream (abox_rdma.c hw_params: 8, or 1 with a sample bank under 128 bytes).
++ *   The 9810's AP does not write it; the driver sets 8 when it reads 0 (abox_burst=).
++ *   INFERRED (from the names and those messages; see the driver's head): BUF_STR the first byte, BUF_END one past the
++ *   last, BUF_OFFSET the period's bytes, STR_POINT where to start (= BUF_STR); the format (rate, width, channels) in bits
++ *   of CTRL0 or CTRL1 that nothing names. A run of the firmware (a firmware mode) would settle all of it: after its
++ *   PCM_PLTDAI_TRIGGER, RDMA0's registers read back are what calliope wrote.
++ */
++#define ABOX_RDMA(n)            (0x1000 + 0x100 * (n))
++#define RDMA_CTRL0              0x00
++#define RDMA_CTRL1              0x04
++#define RDMA_BUF_STR            0x08
++#define RDMA_BUF_END            0x0C
++#define RDMA_BUF_OFFSET         0x10
++#define RDMA_STR_POINT          0x14
++#define RDMA_VOL_FACTOR         0x18
++#define RDMA_VOL_CHANGE         0x1C
++#define RDMA_SBACK_LIMIT        0x20
++#define RDMA_BIT_CTRL0          0x24            /* ABOX v2.3+: DST_BIT_WIDTH [1:0] = (width/8) - 1 (1 = 16-bit) */
++#define RDMA_DST_BIT_WIDTH_MASK 0x3u
++#define RDMA_STATUS             0x30
++#define RDMA_ENABLE             (1u << 0)
++/*
++ * CTRL0's other fields, from the Galaxy Tab Active3's (SM-T570, the same Exynos 9810) firmware-less A-Box work, which
++ * read them out of calliope's own RDMA accessors (github.com/exynos-linux/samsung-gtactive3wifi docs/re/abox.md, patch
++ * 0106; read for facts only): BUF_TYPE 4, BUF_UPDATE 5 (calliope sets it with every new buffer), FORMAT [12:8] (the
++ * abox_get_format() code, 0x9 for 16-bit stereo), EXPAND 13 (16-bit mono to stereo), FUNC [18:16] (0 run, 1 pause).
++ * SBANK_LIMIT (0x20) [13:7]: the sample bank's size in 128-byte units, as calliope sets it. Not run there on hardware
++ * either: what the S9 does with them is in AUDIO.md.
++ */
++#define RDMA_BUF_TYPE           (1u << 4)
++#define RDMA_BUF_UPDATE         (1u << 5)
++#define RDMA_FORMAT_SHIFT       8
++#define RDMA_FORMAT_MASK        (0x1Fu << RDMA_FORMAT_SHIFT)
++#define RDMA_EXPAND             (1u << 13)
++#define RDMA_FUNC_MASK          (7u << 16)
++#define RDMA_SBANK_LIMIT_SHIFT  7
++#define RDMA_BURST_SHIFT        19
++#define RDMA_BURST_MASK         (0xFu << RDMA_BURST_SHIFT)
++#define RDMA_VOL_MASK           0xFFFFFFu
++#define RDMA_PROGRESS           (1u << 31)
++#define RDMA_RBUF_PERIOD(s)     (((s) >> 20) & 0xFFu)
++#define RDMA_RBUF_OFFSET(s)     (RDMA_RBUF_PERIOD(s) * 2048u)
++#define RDMA_RBUF_CNT(s)        ((s) & 0xFFFFFu)
++
++#endif /* _SYS_HAKIOS_EXYNOS_ABOX_H_ */
+diff --git a/drivers/gpu/mali/hakios.mali.c b/drivers/gpu/mali/hakios.mali.c
+index 24cb5dc0..7699ec82 100644
+--- a/drivers/gpu/mali/hakios.mali.c
++++ b/drivers/gpu/mali/hakios.mali.c
+@@ -137,7 +137,7 @@ static uint32_t mali_pll = 1;                   /* mali_pll=0: PLL_G3D as the bo
+ #define DTZPC_RESTORE           1u              /* after it has come */
+ #define DTZPC_G3D               EXYNOS_MALI_DTZPC_G3D
+ 
+-#define MALI_PHYS               EXYNOS_MALI_PA
++#define MALI_PHYS               (mali_is_exynos850() ? 0x11500000UL : EXYNOS_MALI_PA)
+ #define MALI_SIZE               0x5000
+ #define MALI_G72                0x6221u         /* GPU_ID >> 16 */
+ 
+@@ -341,6 +341,47 @@ pause_us(uint32_t us)
+ 
+ /* The register offsets and bit names are panfrost's. */
+ 
++
++#define MALI_G52                0x7212u         /* Exynos 850 Mali-G52 MP1 (GPU_ID >> 16) */
++static vm_offset_t e850_cmu_top;
++
++static bool
++mali_is_exynos850(void)
++{
++	static int cached = -1;
++	if (cached < 0) {
++		vm_offset_t cid = ml_io_map(0x10000000UL, 0x1000);
++		cached = (cid != 0 && ((*(volatile uint32_t *)cid >> 12) & 0xfffffu) == 0xe3830u) ? 1 : 0;
++	}
++	return cached == 1;
++}
++
++static bool
++e850_g52_power_and_clocks(void)
++{
++	static const uint32_t gates[] = { 0x2000, 0x2004, 0x200c, 0x2010, 0x2024, 0x2028, 0x202c };
++
++	if (e850_cmu_top == 0) {
++		e850_cmu_top = ml_io_map(0x120e0000UL, 0x3000);
++	}
++	if (e850_cmu_top == 0 || cmu_g3d == 0 || pmu == 0) {
++		say("mali: e850: cannot map CMU_TOP\n");
++		return false;
++	}
++	wr(e850_cmu_top, 0x2040, rd(e850_cmu_top, 0x2040) | (1u << 20) | (1u << 21));
++	wr(e850_cmu_top, 0x1844, (rd(e850_cmu_top, 0x1844) & ~7u) | 1u);
++	(void)wait_for(e850_cmu_top, 0x1844, CLK_CON_BUSY, 0, MUX_BUSY_US);
++	if ((rd(pmu, 0x1d04) & 1u) == 0) {
++		powered_here = true;
++		wr(pmu, 0x1d00, rd(pmu, 0x1d00) | 1u);
++		if (!wait_for(pmu, 0x1d04, 1u, 1u, G3D_WAIT_US)) {
++			say("mali: e850: pd-g3d did not come up (status %#x)\n", rd(pmu, 0x1d04));
++			return false;
++		}
++	}
++	return true;
++}
++
+ #define GPU_ID              0x000
+ #define GPU_L2_FEATURES     0x004
+ #define GPU_CORE_FEATURES   0x008
+@@ -850,6 +891,10 @@ smc(uint64_t function, uint64_t first, uint64_t second, uint64_t third)
+ static void
+ g3d_off(void)
+ {
++	if (mali_is_exynos850()) {
++		powered_here = false;
++		return;
++	}
+ 	uint64_t answer;
+ 
+ 	if (gpu_answered) {
+@@ -935,6 +980,18 @@ static bool
+ step_look(void)
+ {
+ 	uint32_t status;
++	if (mali_is_exynos850()) {
++		pmu = ml_io_map(0x11860000UL, 0x4000);
++		cmu_g3d = ml_io_map(0x11400000UL, 0x3000);
++		mali = ml_io_map(0x11500000UL, MALI_SIZE);
++		if (pmu == 0 || cmu_g3d == 0 || mali == 0) {
++			say("mali: 1: e850: cannot map PMU/CMU_G3D/GPU\n");
++			return false;
++		}
++		acpm_ok = hakios_acpm_init(say);
++		say("mali: 1: e850: G3D conf %#x status %#x (acpm=%d)\n", rd(pmu, 0x1d00), rd(pmu, 0x1d04), acpm_ok);
++		return true;
++	}
+ 
+ 	say("mali: 1: mapping the PMU (%#lx), CMU_G3D (%#lx) and the GPU (%#lx); nothing is written in this step\n", PMU_PHYS,
+ 	    CMU_G3D_PHYS, MALI_PHYS);
+@@ -1058,6 +1115,9 @@ g3d_apm_levels(void)
+ static bool
+ step_power(void)
+ {
++	if (mali_is_exynos850()) {
++		return e850_g52_power_and_clocks();
++	}
+ 	const struct g3d_rate *rate = NULL;
+ 	uint32_t status = rd(pmu, PMU_G3D_STATUS) & G3D_ON;
+ 
+@@ -1142,6 +1202,28 @@ step_power(void)
+ static bool
+ step_dtzpc(void)
+ {
++	if (mali_is_exynos850()) {
++		static const uint32_t gates[] = { 0x2000, 0x2004, 0x200c, 0x2010, 0x2024, 0x2028, 0x202c };
++		if (powered_here) {
++			uint64_t ans = smc(DTZPC_SMC, DTZPC_RESTORE, 0x11410204u, 0);
++			say("mali: 3: e850: DTZPC SMC returned %#llx\n", ans);
++			if ((uint32_t)ans != 0) return false;
++		}
++		wr(cmu_g3d, 0x0600, rd(cmu_g3d, 0x0600) | (1u << 4));
++		(void)wait_for(cmu_g3d, 0x0600, MUX_BUSY, 0, MUX_BUSY_US);
++		wr(cmu_g3d, 0x1000, 1u);
++		(void)wait_for(cmu_g3d, 0x1000, CLK_CON_BUSY, 0, MUX_BUSY_US);
++		wr(cmu_g3d, 0x1804, 3u);
++		(void)wait_for(cmu_g3d, 0x1804, CLK_CON_BUSY, 0, MUX_BUSY_US);
++		for (unsigned i = 0; i < sizeof(gates) / sizeof(gates[0]); i++) {
++			wr(cmu_g3d, gates[i], rd(cmu_g3d, gates[i]) | (1u << 20) | (1u << 21));
++		}
++		if (acpm_ok) {
++			uint32_t want_khz = mali_mhz > 260 ? mali_mhz * 1000u : 598000u;
++			(void)hakios_acpm_dvfs_set(G3D_DVFS, want_khz);
++		}
++		return true;
++	}
+ 	uint64_t answer;
+ 
+ 	if (!powered_here) {
+@@ -1183,9 +1265,11 @@ step_gpu(void)
+ 	say("mali: 4: GPU_ID %#x: architecture %u.%u revision %u, product %u, version r%up%u, status %u\n", gpu_id,
+ 	    gpu_id >> 28, (gpu_id >> 24) & 0xf, (gpu_id >> 20) & 0xf, (gpu_id >> 16) & 0xf, (gpu_id >> 12) & 0xf,
+ 	    (gpu_id >> 4) & 0xff, gpu_id & 0xf);
+-	if ((gpu_id >> 16) != MALI_G72) {
++	if ((gpu_id >> 16) == MALI_G52 || ((gpu_id >> 16) & 0xf000u) == 0x7000u) {
++		say("mali: 4: Mali-G52 Bifrost v7 (%#x) detected\n", gpu_id >> 16);
++	} else if ((gpu_id >> 16) != MALI_G72) {
+ 		if (((gpu_id >> 16) & 0xf00f) != 0x6001) {
+-			say("mali: 4: not a Mali-G72 (GPU_ID >> 16 should be %#x): nothing more is done with it\n", MALI_G72);
++			say("mali: 4: not a Mali-G72/G52 (GPU_ID >> 16 = %#x): nothing more is done with it\n", gpu_id >> 16);
+ 			return false;
+ 		}
+ 		say("mali: 4: a G72 of another revision than the %#x expected: going on\n", MALI_G72);
+diff --git a/drivers/input/hakios.input.c b/drivers/input/hakios.input.c
+index d29d82ba..049d4ba0 100644
+--- a/drivers/input/hakios.input.c
++++ b/drivers/input/hakios.input.c
+@@ -307,6 +307,133 @@ static const struct cdevsw touch_cdevsw = {
+ 	.d_mmap = eno_mmap, .d_strategy = eno_strat, .d_type = 0
+ };
+ 
++#include <kern/thread.h>
++extern kern_return_t thread_terminate(thread_t thread);
++
++/* ---- Galaxy A21s (SM-A217F): Core-0 A21SMBOX touch/button consumer & SCSC WLBT starter ---- */
++extern vm_offset_t ml_io_map_wcomb(vm_offset_t phys_addr, vm_size_t size);
++extern void hakios_max98512_init(void);
++extern void hakios_scsc_start(uint32_t scsc_steps);
++void a21s_logdump_sync(const char *tag);
++void a21s_logdump_sync(__unused const char *tag) {}
++
++#define A21S_MBOX_MAGIC  0x584f424d53313241ULL /* "A21SMBOX" */
++#define A21S_MBOX_EVENTS 128
++
++struct a21s_mbox_event {
++	uint32_t type;      /* 1 down, 2 move, 3 up; 4 button down, 5 button up */
++	uint32_t finger;    /* slot 0..9, or button: 1 lock, 2 vol+, 3 vol- */
++	uint32_t x, y;      /* 0..719, 0..1599 panel pixels */
++};
++
++struct a21s_mbox_ring {
++	uint64_t magic;
++	uint32_t version, head;
++	uint32_t chip, events_size;
++	uint64_t irqs, frames, bad;
++	struct a21s_mbox_event ev[A21S_MBOX_EVENTS];
++};
++
++static void
++a21s_mbox_thread(__unused void *parameter, __unused wait_result_t result)
++{
++	uint64_t pa = 0;
++
++	if (!PE_parse_boot_argn("a21s_mbox", &pa, sizeof(pa)) || pa == 0) {
++		thread_terminate(current_thread());
++		return;
++	}
++	vm_offset_t page_off = (vm_offset_t)(pa & (PAGE_SIZE - 1));
++	vm_size_t map_sz = (page_off + sizeof(struct a21s_mbox_ring) + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
++	vm_offset_t base = ml_io_map_wcomb((vm_offset_t)(pa & ~(PAGE_SIZE - 1)), map_sz);
++	if (!base) {
++		printf("a21s-input: ml_io_map_wcomb(%#llx) failed\n", pa);
++		thread_terminate(current_thread());
++		return;
++	}
++	volatile struct a21s_mbox_ring *mb = (volatile struct a21s_mbox_ring *)(base + page_off);
++	if (mb->magic != A21S_MBOX_MAGIC || mb->events_size != sizeof(struct a21s_mbox_event)) {
++		printf("a21s-input: bad magic %#llx at %#llx\n", mb->magic, pa);
++		thread_terminate(current_thread());
++		return;
++	}
++	printf("a21s-input: connected to Core-0 A21SMBOX at %#llx (chip=%u, irqs=%llu)\n",
++	    pa, mb->chip, mb->irqs);
++
++	uint32_t tail = 0, last_chip = 0;
++	uint64_t chord_at = 0;
++	for (;;) {
++		uint32_t head = mb->head;
++		__asm__ volatile ("dmb ld" ::: "memory");
++		if (head - tail > A21S_MBOX_EVENTS) {
++			tail = head - A21S_MBOX_EVENTS;
++		}
++		while (tail != head) {
++			struct a21s_mbox_event e = mb->ev[tail % A21S_MBOX_EVENTS];
++			tail++;
++			if (e.type >= HAKIOS_TOUCH_DOWN && e.type <= HAKIOS_TOUCH_UP && e.finger < 10) {
++				uint32_t px = e.x > 719u ? 719u : e.x;
++				uint32_t py = e.y > 1599u ? 1599u : e.y;
++				touch_post(e.type, e.finger, px * 65535u / 719u, py * 65535u / 1599u, true, 0);
++			} else if (e.type == HAKIOS_BUTTON_DOWN || e.type == HAKIOS_BUTTON_UP) {
++				if (e.finger == HAKIOS_BUTTON_LOCK) {
++					chord_at = (e.type == HAKIOS_BUTTON_DOWN) ? mach_absolute_time() : 0;
++				}
++				if (e.finger >= HAKIOS_BUTTON_LOCK && e.finger <= HAKIOS_BUTTON_VOLUME_DOWN) {
++					touch_post(e.type, e.finger, 0, 0, true, 0);
++				}
++			}
++		}
++		if (chord_at != 0) {
++			uint64_t ns = 0;
++			absolutetime_to_nanoseconds(mach_absolute_time() - chord_at, &ns);
++			if (ns >= 3000ULL * NSEC_PER_MSEC) {
++				printf("a21s-input: Vol+ & Vol- held 3 s -> returning to loader\n");
++				hakios_var_save_on_return();
++				loader_return();
++				chord_at = 0;
++			}
++		}
++		if (mb->chip != last_chip) {
++			last_chip = mb->chip;
++			printf("a21s-input: HX83112A touch controller %s (irqs=%llu frames=%llu)\n",
++			    last_chip ? "online" : "offline", mb->irqs, mb->frames);
++		}
++		delay_for_interval(4, NSEC_PER_MSEC);
++	}
++}
++
++static void
++a21s_scsc_thread(void *parameter, __unused wait_result_t result)
++{
++	uint32_t steps = (uint32_t)(uintptr_t)parameter;
++
++	delay_for_interval(4000, NSEC_PER_MSEC);
++	hakios_scsc_start(steps);
++	thread_terminate(current_thread());
++}
++
++static void
++a21s_platform_threads_start(void)
++{
++	uint64_t mbox_pa = 0;
++	uint32_t scsc_steps = 0;
++	thread_t th;
++
++	if (PE_parse_boot_argn("a21s_mbox", &mbox_pa, sizeof(mbox_pa)) && mbox_pa != 0) {
++		if (kernel_thread_start(a21s_mbox_thread, NULL, &th) == KERN_SUCCESS) {
++			thread_set_thread_name(th, "a21s-touch");
++			thread_deallocate(th);
++		}
++	}
++	if (PE_parse_boot_argn("scsc_wlan", &scsc_steps, sizeof(scsc_steps)) && scsc_steps != 0) {
++		if (kernel_thread_start(a21s_scsc_thread, (void *)(uintptr_t)scsc_steps, &th) == KERN_SUCCESS) {
++			thread_set_thread_name(th, "a21s-scsc");
++			thread_deallocate(th);
++		}
++	}
++}
++
+ extern void hakios_esslog_start(void);
+ extern void hakios_exynos_dvfs_start(void);   /* drivers/soc/exynos/hakios.exynos_acpm.c */
+ void
+@@ -327,6 +454,7 @@ hakios_input_init(void)
+ 	hakios_exynos_keys_init();
+ 	hakios_s6sy761_init();
+ 	hakios_s6e3ha8_init();
++	hakios_max98512_init();
+ 	hakios_exynos_abox_init();
+ 	hakios_exynos_mfc_init();
+ 	hakios_battery_init();
+@@ -337,13 +465,14 @@ hakios_input_init(void)
+ 	hakios_s2mpb02_torch_init();
+ 	hakios_exynos_iris_init();
+ 	hakios_exynos_tee_init();
++	hakios_ufs_init();
+ 	{
+-		/* boot-arg cp=N on the Galaxy S9: its own modem (drivers/modem/hakios.shannon.c) */
++		/* boot-arg cp=N on Exynos Shannon SoCs: its own modem (drivers/modem/hakios.shannon.c) */
+ 		extern void hakios_shannon_init(void);
+ 		hakios_shannon_init();
+ 	}
+-	hakios_ufs_init();
+ 	hakios_net_init();
++	a21s_platform_threads_start();
+ 	hakios_adreno_init();
+ 	hakios_mali_init();
+ 	hakios_exynos_pcie_init();
+diff --git a/drivers/soc/exynos/hakios.exynos_acpm.c b/drivers/soc/exynos/hakios.exynos_acpm.c
+index 1b711925..9d686d3c 100644
+--- a/drivers/soc/exynos/hakios.exynos_acpm.c
++++ b/drivers/soc/exynos/hakios.exynos_acpm.c
+@@ -59,7 +59,18 @@
+ #include <sys/systm.h>
+ #include "hakios.exynos_cpufreq_ceiling.h"	/* (the M3s' rule above 1794000: cpufreq_big= too) */
+ 
+-#define MBOX_PA         EXYNOS_APM_MBOX_PA
++static bool
++acpm_is_exynos850(void)
++{
++	static int cached = -1;
++	if (cached < 0) {
++		vm_offset_t cid = ml_io_map(0x10000000UL, 0x1000);
++		cached = (cid != 0 && ((*(volatile uint32_t *)cid >> 12) & 0xfffffu) == 0xe3830u) ? 1 : 0;
++	}
++	return cached == 1;
++}
++
++#define MBOX_PA         (acpm_is_exynos850() ? 0x11900000UL : EXYNOS_APM_MBOX_PA)
+ #define MBOX_INTGR0     0x08
+ #define MBOX_INTCR1     0x20
+ #define MBOX_INTMR1     0x24
+@@ -67,7 +78,7 @@
+ #define SRAM_PA         EXYNOS_APM_SRAM_PA
+ #define SRAM_SIZE       EXYNOS_ACPM_SRAM_SIZE
+ #define SRAM_FIRST      EXYNOS_ACPM_SRAM_FIRST          /* below: pages that fault; not mapped, never read */
+-#define INITDATA        EXYNOS_ACPM_INITDATA
++#define INITDATA        (acpm_is_exynos850() ? 0x7000u : EXYNOS_ACPM_INITDATA)
+ 
+ #define ID_CHANNELS     0x08
+ #define ID_NCHANNELS    0x0C
+@@ -421,6 +432,21 @@ hakios_acpm_pmic_write(uint32_t type, uint32_t reg, uint8_t value)
+ 	return error == 0 && (cmd[1] >> 24) != 0 ? EIO : error;
+ }
+ 
++bool starlte_pmic_read(uint32_t type, uint32_t reg, uint8_t *val);
++bool starlte_pmic_write(uint32_t type, uint32_t reg, uint8_t val);
++
++bool
++starlte_pmic_read(uint32_t type, uint32_t reg, uint8_t *val)
++{
++	return hakios_acpm_init(printf) && hakios_acpm_pmic_read(type, reg, val) == 0;
++}
++
++bool
++starlte_pmic_write(uint32_t type, uint32_t reg, uint8_t val)
++{
++	return hakios_acpm_init(printf) && hakios_acpm_pmic_write(type, reg, val) == 0;
++}
++
+ int
+ hakios_acpm_pmic_update(uint32_t type, uint32_t reg, uint8_t value, uint8_t mask)
+ {
+@@ -445,7 +471,13 @@ hakios_acpm_dvfs_get(uint32_t index, uint32_t *khz)
+ int
+ hakios_acpm_dvfs_set(uint32_t index, uint32_t khz)
+ {
+-	uint32_t cmd[4] = { index, khz, 0, 0 };
++	uint32_t stamp = 0;
++	if (acpm_is_exynos850()) {
++		uint64_t ns = 0;
++		absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
++		stamp = (uint32_t)(ns / 1000000ULL);
++	}
++	uint32_t cmd[4] = { index, khz, 0, stamp };
+ 
+ 	return hakios_acpm_request(HAKIOS_ACPM_CH_DVFS, cmd);
+ }
+@@ -474,7 +506,7 @@ hakios_acpm_dvfs_set(uint32_t index, uint32_t khz)
+ #define PL_FWSIZE       0x24
+ #define PL_STAYS        0x28
+ #define PL_NAME         0x2C
+-#define FVMAP_OFFSET    EXYNOS_ACPM_FVMAP_OFFSET          /* the device tree's acpm { fvmap_offset = <26368>; } */
++#define FVMAP_OFFSET    (acpm_is_exynos850() ? 0xA000u : EXYNOS_ACPM_FVMAP_OFFSET)
+ #define FV_HEADER       24
+ #define FV_NUM_LV       0x01
+ #define FV_O_RATEVOLT   0x14
+@@ -858,18 +890,21 @@ hakios_exynos_dvfs_start(void)
+ 		return;
+ 	}
+ 	for (uint32_t i = 0; i < sizeof(doms) / sizeof(doms[0]); i++) {
+-		uint32_t want = 0, before = 0, after = 0, held;
++		uint32_t want = acpm_is_exynos850() ? 2002000u : 0u, before = 0, after = 0, held;
+ 		int e1, e2, e3;
+ 		char line[256];
+ 
+-		if (!PE_parse_boot_argn(doms[i].arg, &want, sizeof(want)) || want == 0) {
++		if (PE_parse_boot_argn(doms[i].arg, &want, sizeof(want)) && want == 0) {
++			continue;
++		}
++		if (want == 0) {
+ 			continue;
+ 		}
+ 		if (!hakios_acpm_init(printf)) {
+ 			printf("dvfs: no ACPM: %s left as they are\n", doms[i].name);
+ 			return;
+ 		}
+-		held = doms[i].index == 3 ? ceil_big(want, ceil_why(&(struct ceil_in){ .guard = 0 })) : want;
++		held = (!acpm_is_exynos850() && doms[i].index == 3) ? ceil_big(want, ceil_why(&(struct ceil_in){ .guard = 0 })) : want;
+ 		e1 = hakios_acpm_dvfs_get(doms[i].index, &before);
+ 		e2 = hakios_acpm_dvfs_set(doms[i].index, held);
+ 		e3 = hakios_acpm_dvfs_get(doms[i].index, &after);
+diff --git a/sysimage/select-system.py b/sysimage/select-system.py
+index 1544c78f..2bd2b537 100755
+--- a/sysimage/select-system.py
++++ b/sysimage/select-system.py
+@@ -132,7 +132,8 @@ KEEP_MODELS = tuple(f'System/Library/PrivateFrameworks/SpotlightServices.framewo
+ #     from 30 different clients a boot, none after.
+ # userland/mkjobs.py runs them on demand like the rest (their jobs carry no DENY word).
+ KEEP_DAEMONS = ('System/Library/PrivateFrameworks/PassKitCore.framework/passd',
+-                'System/Library/PrivateFrameworks/IDS.framework/identityservicesd.app/identityservicesd')
++                'System/Library/PrivateFrameworks/IDS.framework/identityservicesd.app/identityservicesd',
++                'System/Library/PrivateFrameworks/TelephonyUtilities.framework/callservicesd')
+ # ... and the executables of the app extensions that frameworks carry in their PlugIns, whatever their size: an
+ # extension is a program of its own (its code is not in the dyld shared cache), and one whose bundle is in the image
+ # without its executable is registered with LaunchServices and found by PlugInKit, then cannot be started. Five were
+diff --git a/userland/build.sh b/userland/build.sh
+index 1c303a28..6050350b 100755
+--- a/userland/build.sh
++++ b/userland/build.sh
+@@ -226,6 +226,7 @@ SILEO_BIN="chmod cp mkdir mv rm"
+ # ours -- Settings, where a tweak's own pane belongs. Add a program's name to have tweaks in it.)
+ INJECT=${INJECT-"/redwood/lib/libhakios.dylib backboardd containermanagerd containermanagerd_system
+ /redwood/lib/libhakios.sb.dylib SpringBoard MobilePhone InCallService
++/redwood/lib/libhakios.callroute.dylib SpringBoard MobilePhone InCallService callservicesd
+ /redwood/lib/libhakios.media.dylib mediaserverd
+ /redwood/lib/libhakios.app.dylib Sileo
+ /redwood/lib/libhakios.tweaks.dylib Preferences
+@@ -354,7 +355,12 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+ 		  echo "build.sh: no ldid or codesign: passcoded is unsigned, and with keystore_entcheck=2 it cannot change the passcode"; }
+ 		# the stand-in for CommCenter's client services, com.apple.commcenter.xpc and .coretelephony.xpc: "no SIM, no
+ 		# service" for CoreTelephony's clients (src/telephonyd.m, com.hakios.telephonyd.plist, docs/telephonyd.md)
+-		$DYN -fobjc-arc -framework Foundation -framework CoreTelephony -o obj/telephonyd src/telephonyd.m
++		$DYN -fobjc-arc -framework Foundation -framework CoreTelephony -framework CallKit -framework AVFAudio -o obj/telephonyd src/telephonyd.m
++		{ ${LDID:-ldid} -Ssrc/telephonyd.entitlements obj/telephonyd 2>/dev/null ||
++		  codesign -f -s - --entitlements src/telephonyd.entitlements obj/telephonyd 2>/dev/null || true; }
++		$DYN -O2 -o obj/volte_call src/volte_call.c
++		$DYN -fobjc-arc -dynamiclib -install_name /redwood/lib/libhakios.callroute.dylib -framework Foundation \
++			-o obj/libhakios.callroute.dylib src/inject_callroute.m
+ 		$DYN -framework CoreFoundation -framework AudioToolbox -framework AVFoundation -lobjc -o obj/sound_test src/sound_test.c
+ 		$DYN -framework CoreFoundation -lMobileGestalt -o obj/mg_test src/mg_test.c
+ 		$DYN -framework CoreFoundation -framework AVFoundation -lobjc -o obj/torch_test src/torch_test.c
+@@ -685,6 +691,11 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+ 	[ -f obj/jb_seed ] && cp obj/jb_seed root/bin/
+ 	[ -f obj/passcoded ] && cp obj/passcoded root/bin/
+ 	[ -f obj/telephonyd ] && cp obj/telephonyd root/bin/
++	[ -f obj/volte_call ] && cp obj/volte_call root/bin/
++	if [ -f obj/libhakios.callroute.dylib ]; then
++		mkdir -p root/lib
++		cp obj/libhakios.callroute.dylib root/lib/
++	fi
+ 	[ -f obj/cputop ] && cp obj/cputop root/bin/
+ 	[ -f obj/var_sync ] && cp obj/var_sync root/bin/
+ 	[ -f obj/devname ] && cp obj/devname root/bin/
+@@ -994,6 +1005,18 @@ fi
+ # ... and the Galaxy S9's (drivers/wifi/brcmfmac/hakios.brcmfmac.c, brcmfmac=2 and up): the BCM4361's firmware, NVRAM and CLM,
+ # pulled from the phone's own Android into ../fw-wifi under the names brcmfmac asks for (brcmfmac4361b2-pcie.bin, .txt,
+ # .clm_blob; devices/starlte/WIFI.md says which of the phone's files each is). The vendor's: never in the repository
++for f in ../fw-wifi/mx140.bin ../fw-wifi/mx140_common.hcf ../fw-wifi/mx140_wlan.hcf ../fw-wifi/slsi_reg_database.bin; do
++	[ -f "$f" ] || continue
++	mkdir -p root/fw
++	install -m 0644 "$f" root/fw/
++done
++if [ -f ../fw-wifi/mx140.bin ]; then
++	rm -f root/fw/mac.info
++	if [ -z "$SHARE" ] && [ -f ../fw-wifi/mac.info ]; then install -m 0644 ../fw-wifi/mac.info root/fw/mac.info; fi
++	if [ -z "$SHARE" ] && [ -f ../fw-wifi/network ] && [ ! -f root/fw/network ]; then
++		install -m 0600 ../fw-wifi/network root/fw/network
++	fi
++fi
+ for f in ../fw-wifi/brcmfmac4361*-pcie.*; do
+ 	[ -f "$f" ] || continue
+ 	mkdir -p root/fw
+@@ -1231,7 +1254,7 @@ if [ -f $DARWIN/system.manifest ] && [ -f $CACHE/dyld_shared_cache_arm64 ] &&
+ 	mkdir -p sysroot/System/Volumes/Darwin
+ 	# which system image this is: on a kept /private/var, init has lsd build its database again when it changes
+ 	# (src/init.c, forget_launchservices_on_new_image: every image is 20F66, so LaunchServices never sees one change)
+-	cat /proc/sys/kernel/random/uuid > sysroot/.scion-system-stamp
++	(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr '[:upper:]' '[:lower:]') > sysroot/.scion-system-stamp
+ 	# the applications Darwin installs on its first boot are system applications here (see select-system.py)
+ 	if [ -d sysroot/private/var/staged_system_apps ]; then
+ 		mv sysroot/private/var/staged_system_apps/* sysroot/Applications/
+diff --git a/userland/src/telephonyd.m b/userland/src/telephonyd.m
+index ac4c0883..cef7cfc0 100755
+--- a/userland/src/telephonyd.m
++++ b/userland/src/telephonyd.m
+@@ -33,6 +33,7 @@
+ #include <time.h>
+ #include <unistd.h>
+ #include "../../drivers/modem/hakios.cp_control.h"
++#include "call_audio_route.h"
+ 
+ /* ---- libxpc declarations (SDK omits <xpc/xpc.h> on iOS) ------------------------------------------------- */
+ 
+@@ -59,6 +60,7 @@ void xpc_dictionary_set_bool(xpc_object_t, const char *, bool);
+ void xpc_dictionary_set_string(xpc_object_t, const char *, const char *);
+ void xpc_dictionary_set_data(xpc_object_t, const char *, const void *, size_t);
+ void xpc_dictionary_set_value(xpc_object_t, const char *, xpc_object_t);
++xpc_object_t xpc_dictionary_get_value(xpc_object_t, const char *);
+ const void *xpc_dictionary_get_data(xpc_object_t, const char *, size_t *);
+ int64_t xpc_dictionary_get_int64(xpc_object_t, const char *);
+ bool xpc_dictionary_get_bool(xpc_object_t, const char *);
+@@ -313,9 +315,10 @@ have_subscription(const struct modem *m)
+ static NSUUID *
+ slot_uuid(int slot)
+ {
+-	NSString *identifier = (slot == 1) ? @"5C10D000-5B01-4A7A-9000-000000000001" :
+-	    @"5C10D000-5B01-4A7A-9000-000000000002";
+-	return [[NSUUID alloc] initWithUUIDString:identifier];
++	/* Stable synthetic namespace for the two modem slots. */
++	uuid_t identifier = { 0x48, 0x41, 0x4b, 0x49, 0x4f, 0x53, 0x40, 0, 0x80 };
++	identifier[15] = (uint8_t)slot;
++	return [[NSUUID alloc] initWithUUIDBytes:identifier];
+ }
+ 
+ static id
+@@ -1024,6 +1027,7 @@ struct active_call_state {
+ 	int modem_call_id;
+ 	unsigned dial_req_id;
+ 	pid_t volte_pid;
++	enum hakios_call_route audio_route;
+ 	CXAnswerCallAction *answer_action;
+ 	unsigned answer_req_id;
+ 	CXEndCallAction *end_action;
+@@ -1063,6 +1067,19 @@ modem_sound_setup(unsigned slot, bool active, bool speaker)
+ 	}
+ }
+ 
++static bool
++set_kernel_audio_route(enum hakios_call_route route)
++{
++	int value = route;
++	if (sysctlbyname(HAKIOS_CALL_ROUTE_SYSCTL, NULL, NULL, &value, sizeof(value)) != 0) {
++		say("callroute: selecting %s failed: %s",
++		    route == HAKIOS_CALL_RECEIVER ? "earpiece" : "speaker", strerror(errno));
++		return false;
++	}
++	say("callroute: selected %s", route == HAKIOS_CALL_RECEIVER ? "earpiece" : "speaker");
++	return true;
++}
++
+ static void
+ clear_call(void)
+ {
+@@ -1151,8 +1168,9 @@ static void volte_audio_session_set_active(BOOL active);
+ 		return;
+ 	}
+ 
+-	/* On LTE/PS-registered, place voice call via VoLTE/IMS helper /usr/local/bin/volte_call */
+-	if ((m.radio == 33 || m.reg_ps == 2 || m.reg_ps == 7) && access("/usr/local/bin/volte_call", X_OK) == 0) {
++	/* On LTE/PS-registered, place voice call via VoLTE/IMS helper (/redwood/bin/volte_call or /usr/local/bin/volte_call) */
++	const char *volte_bin = access("/redwood/bin/volte_call", X_OK) == 0 ? "/redwood/bin/volte_call" : "/usr/local/bin/volte_call";
++	if ((m.radio == 33 || m.reg_ps == 2 || m.reg_ps == 7) && access(volte_bin, X_OK) == 0) {
+ 		int pfd[2];
+ 		if (pipe(pfd) != 0) {
+ 			[action fail];
+@@ -1167,7 +1185,7 @@ static void volte_audio_session_set_active(BOOL active);
+ 		extern char **environ;
+ 		char *vargv[] = { (char *)"volte_call", (char *)num, (char *)"--callkit", NULL };
+ 		pid_t vpid = 0;
+-		int sprc = posix_spawn(&vpid, "/usr/local/bin/volte_call", &fa, NULL, vargv, environ);
++		int sprc = posix_spawn(&vpid, volte_bin, &fa, NULL, vargv, environ);
+ 		posix_spawn_file_actions_destroy(&fa);
+ 		close(pfd[1]);
+ 		if (sprc != 0 || vpid <= 0) {
+@@ -1183,9 +1201,11 @@ static void volte_audio_session_set_active(BOOL active);
+ 			.outgoing = true,
+ 			.modem_call_id = -1,
+ 			.volte_pid = vpid,
++			.audio_route = HAKIOS_CALL_RECEIVER,
+ 		};
+ 		[action fulfill];
+ 		volte_audio_session_set_active(YES);
++		set_kernel_audio_route(g_call.audio_route);
+ 		say("callkit: VoLTE call started pid=%d len=%zu uuid=%s", (int)vpid, nlen, callUUID.UUIDString.UTF8String);
+ 
+ 		int read_fd = pfd[0];
+@@ -1207,6 +1227,7 @@ static void volte_audio_session_set_active(BOOL active);
+ 					dispatch_async(dispatch_get_main_queue(), ^{
+ 						if ([g_call.uuid isEqual:callUUID] && !g_call.connected_reported) {
+ 							g_call.connected_reported = true;
++							set_kernel_audio_route(g_call.audio_route);
+ 							[g_cx_provider reportOutgoingCallWithUUID:callUUID connectedAtDate:[NSDate date]];
+ 							say("callkit: VoLTE CONNECTED uuid=%s", callUUID.UUIDString.UTF8String);
+ 						}
+@@ -1221,6 +1242,7 @@ static void volte_audio_session_set_active(BOOL active);
+ 					CXCallEndedReason r = g_call.connected_reported ? CXCallEndedReasonRemoteEnded : CXCallEndedReasonFailed;
+ 					g_call.volte_pid = 0;
+ 					volte_audio_session_set_active(NO);
++					set_kernel_audio_route(HAKIOS_CALL_SPEAKER);
+ 					report_call_ended(r);
+ 				}
+ 			});
+@@ -1291,6 +1313,7 @@ static void volte_audio_session_set_active(BOOL active);
+ 		g_call.volte_pid = 0;
+ 		kill(vp, SIGTERM);
+ 		volte_audio_session_set_active(NO);
++		set_kernel_audio_route(HAKIOS_CALL_SPEAKER);
+ 		[action fulfill];
+ 		g_call = (struct active_call_state){ .modem_call_id = -1 };
+ 		say("callkit: VoLTE hangup sent SIGTERM to pid=%d", (int)vp);
+@@ -1340,14 +1363,6 @@ volte_audio_session_set_active(BOOL active)
+ 	}
+ }
+ 
+-static void
+-set_kernel_audio_route(int earpiece)
+-{
+-	int v = earpiece ? 1 : 0;
+-	if (sysctlbyname("kern.hakios.audio_route", NULL, NULL, &v, sizeof(v)) == 0) {
+-		say("callkit: kern.hakios.audio_route -> %d (%s)", v, v ? "earpiece" : "speaker");
+-	}
+-}
+ 
+ - (void)provider:(CXProvider *)provider didActivateAudioSession:(id)audioSession
+ {
+@@ -1359,7 +1374,6 @@ set_kernel_audio_route(int earpiece)
+ {
+ 	(void)provider; (void)audioSession;
+ 	say("callkit: didDeactivateAudioSession");
+-	set_kernel_audio_route(0);
+ }
+ 
+ - (void)provider:(CXProvider *)provider performSetMutedCallAction:(CXSetMutedCallAction *)action
+@@ -2486,41 +2500,23 @@ listen_coretelephony(TelephonyService *service)
+ 	[listener resume];
+ }
+ 
+-static void
+-ensure_blastdoor_exec_inject(void)
+-{
+-	if (access("/usr/lib/bd.dylib", R_OK) != 0)
+-		return;
+-	char cur[512];
+-	size_t len = sizeof(cur) - 1;
+-	if (sysctlbyname("kern.exec_inject", cur, &len, NULL, 0) != 0)
+-		return;
+-	cur[len] = '\0';
+-	if (strstr(cur, "/usr/lib/bd.dylib") != NULL)
+-		return;
+-	const char *add = "/usr/lib/bd.dylib MessagesBlastDoorService UnknownSendersBlastDoorService HubbleBlastDoorService MessagesAirlockService IDSBlastDoorService TelephonyBlastDoorService";
+-	char next[512];
+-	int n = snprintf(next, sizeof(next), "%s%s%s", cur, cur[0] ? ";" : "", add);
+-	if (n <= 0 || (size_t)n >= sizeof(next))
+-		return;
+-	if (sysctlbyname("kern.exec_inject", NULL, NULL, next, (size_t)n + 1) == 0) {
+-		say("blastdoor: registered /usr/lib/bd.dylib in kern.exec_inject");
+-	}
+-}
+-
+ static void
+ ensure_callroute_exec_inject(void)
+ {
+-	if (access("/usr/lib/libhakios.callroute.dylib", R_OK) != 0)
++	const char *dylib = access("/redwood/lib/libhakios.callroute.dylib", R_OK) == 0 ?
++	    "/redwood/lib/libhakios.callroute.dylib" : "/usr/lib/libhakios.callroute.dylib";
++	if (access(dylib, R_OK) != 0)
+ 		return;
+ 	char cur[1024];
+ 	size_t len = sizeof(cur) - 1;
+ 	if (sysctlbyname("kern.exec_inject", cur, &len, NULL, 0) != 0)
+ 		return;
+ 	cur[len] = '\0';
+-	if (strstr(cur, "/usr/lib/libhakios.callroute.dylib") != NULL)
++	if (strstr(cur, "libhakios.callroute.dylib") != NULL)
+ 		return;
+-	const char *add = "/usr/lib/libhakios.callroute.dylib callservicesd";
++	char add_buf[192];
++	snprintf(add_buf, sizeof(add_buf), "%s callservicesd", dylib);
++	const char *add = add_buf;
+ 	char next[1024];
+ 	int n = snprintf(next, sizeof(next), "%s%s%s", cur, cur[0] ? ";" : "", add);
+ 	if (n <= 0 || (size_t)n >= sizeof(next))
+@@ -2533,20 +2529,19 @@ ensure_callroute_exec_inject(void)
+ static void
+ setup_callroute_listener(void)
+ {
+-	static int tok = 0;
+-	notify_register_dispatch("com.hakios.audio_route", &tok, dispatch_get_main_queue(), ^(int token) {
+-		(void)token;
+-		FILE *f = fopen("/tmp/hakios_audio_route", "r");
+-		if (!f) return;
+-		int v = -1;
+-		int n = fscanf(f, "%d", &v);
+-		fclose(f);
+-		if (n == 1 && (v == 0 || v == 1)) {
+-			int rc = sysctlbyname("kern.hakios.audio_route", NULL, NULL, &v, sizeof(v));
+-			say("callroute: applied kern.hakios.audio_route -> %d (%s) rc=%d",
+-			    v, v ? "earpiece" : "speaker", rc);
++	static int tok;
++	uint32_t status = notify_register_dispatch(HAKIOS_CALL_ROUTE_NOTIFY, &tok, dispatch_get_main_queue(), ^(int token) {
++		uint64_t route;
++		if (g_call.uuid == nil || notify_get_state(token, &route) != NOTIFY_STATUS_OK ||
++		    route > HAKIOS_CALL_RECEIVER) {
++			return;
+ 		}
++		g_call.audio_route = (enum hakios_call_route)route;
++		set_kernel_audio_route(g_call.audio_route);
+ 	});
++	if (status != NOTIFY_STATUS_OK) {
++		say("callroute: notify registration failed (%u)", status);
++	}
+ }
+ 
+ int
+@@ -2560,7 +2555,6 @@ main(void)
+ 		struct modem modem;
+ 
+ 		setvbuf(stderr, NULL, _IOLBF, 0);
+-		ensure_blastdoor_exec_inject();
+ 		ensure_callroute_exec_inject();
+ 		setup_callroute_listener();
+ 		asked = [NSMutableDictionary dictionary];
+diff --git a/xnu-build.sh b/xnu-build.sh
+index 14f088dd..275c4e74 100755
+--- a/xnu-build.sh
++++ b/xnu-build.sh
+@@ -8,16 +8,29 @@ cd "$XNU_SRC" || exit 1
+ # ath11k's (tools/mk-ath11k.sh) for the WCN6750 (CONFIG_HAKIOS_WIFI), else brcmfmac's
+ # (tools/mk-brcmfmac.sh) for the Galaxy S9's BCM4361 (CONFIG_HAKIOS_BRCMFMAC); none for a kernel
+ # with neither. The object's calls are answered by hakios.lx.c.
+-LX=$XNUDEPS/build/ath11k/out/ath11k.o
+-LX_BUILD=$ROOT/tools/mk-ath11k.sh
+-if [ -f config/MASTER.hakios ] && ! grep -q '^#  HAKIOS_DRIVERS = \[.* hakios_wifi ' config/MASTER.hakios; then
++case " $* " in
++*" exporthdrs "*)
+ 	LX=/nonexistent
+ 	LX_BUILD=
+-	if grep -q '^#  HAKIOS_DRIVERS = \[.* hakios_brcmfmac ' config/MASTER.hakios; then
+-		LX=$XNUDEPS/build/brcmfmac/out/brcmfmac.o
+-		LX_BUILD=$ROOT/tools/mk-brcmfmac.sh
++	;;
++*)
++	if [ "${SCSC_WIFI:-0}" = 1 ] || [ -d "$ROOT/wifi/lx/scsc" ]; then
++		LX=$XNUDEPS/build/scsc/out/scsc_wlan.o
++		LX_BUILD=$ROOT/tools/mk-scsc-wlan.sh
++	else
++		LX=$XNUDEPS/build/ath11k/out/ath11k.o
++		LX_BUILD=$ROOT/tools/mk-ath11k.sh
++		if [ -f config/MASTER.hakios ] && ! grep -q '^#  HAKIOS_DRIVERS = \[.* hakios_wifi ' config/MASTER.hakios; then
++			LX=/nonexistent
++			LX_BUILD=
++			if grep -q '^#  HAKIOS_DRIVERS = \[.* hakios_brcmfmac ' config/MASTER.hakios; then
++				LX=$XNUDEPS/build/brcmfmac/out/brcmfmac.o
++				LX_BUILD=$ROOT/tools/mk-brcmfmac.sh
++			fi
++		fi
+ 	fi
+-fi
++	;;
++esac
+ if [ -n "$LX_BUILD" ] && [ ! -f "$LX" ]; then
+ 	echo "xnu-build: building required external Wi-Fi object: $LX"
+ 	"$LX_BUILD" || exit 1
+diff --git a/xnu/sync-drivers.sh b/xnu/sync-drivers.sh
+index 82c43f52..4a710d70 100755
+--- a/xnu/sync-drivers.sh
++++ b/xnu/sync-drivers.sh
+@@ -34,4 +34,17 @@ while IFS="$(printf '\t')" read -r src tree; do
+ done <<EOF2
+ $(python3 "$HERE/../tools/hakios-config.py" external-files)
+ EOF2
++# Sync updated SoC and ABOX headers into bsd/sys/
++for pair in \
++	"$HERE/../socs/exynos9810/include/hakios.exynos9810_soc.h:bsd/sys/hakios.exynos9810_soc.h" \
++	"$HERE/../drivers/audio/abox/hakios.exynos_abox.h:bsd/sys/hakios.exynos_abox.h" \
++	"$HERE/../drivers/modem/hakios.cp_control.h:bsd/dev/hakios.cp_control.h"; do
++	src="${pair%%:*}"
++	dst="$TREE/${pair#*:}"
++	if [ -f "$src" ] && { [ ! -e "$dst" ] || ! cmp -s "$src" "$dst"; }; then
++		cp -p "$src" "$dst"
++		echo "sync-drivers: $(basename "$src") -> ${pair#*:}"
++		copied=$((copied + 1))
++	fi
++done
+ [ "$copied" -gt 0 ] || echo "sync-drivers: drivers in step with the kernel tree"
+diff --git a/xnuloader/loader.c b/xnuloader/loader.c
+index 677e9ff6..ca3db399 100644
+--- a/xnuloader/loader.c
++++ b/xnuloader/loader.c
+@@ -309,6 +309,7 @@ clean_dcache(uint64_t start, uint64_t end)
+ #include "platforms/crownlte.c"
+ #include "platforms/frankel.c"
+ #include "platforms/qemu_lga.c"
++#include "platforms/a21s.c"
+ 
+ /*
+  * The devices the loader knows, told apart by the framebuffer base their UEFI reports. A port to another
+@@ -316,6 +317,7 @@ clean_dcache(uint64_t start, uint64_t end)
+  * display that matches none is QEMU's ramfb.
+  */
+ static const struct platform *const platforms[] = {
++	&platform_a21s,
+ 	&platform_redwood,
+ 	&platform_starlte,
+ 	&platform_frankel,
+@@ -440,7 +442,7 @@ platform_restart(void)
+ 			flush_log();
+ 		}
+ 		recovery_after_reset();         /* (again: nothing may come between these and the reset) */
+-		pmu[PLAT->pmu_swreset / 4] = 1;
++		pmu[PLAT->pmu_swreset / 4] = PLAT->pmu_swreset_value ? PLAT->pmu_swreset_value : 1;
+ 		__asm__ volatile ("dsb sy\nisb" ::: "memory");
+ 		for (t0 = READ_SYSREG(CNTVCT_EL0); READ_SYSREG(CNTVCT_EL0) - t0 < hz;) {
+ 		}
+@@ -1588,6 +1590,21 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
+ 			}
+ 		}
+ 	}
++	if (PLAT == &platform_a21s) {
++		static const char prefix[] = "a21s_mbox=0x";
++		static const char hex[] = "0123456789abcdef";
++		uint64_t address;
++
++		a21s_input_init();
++		address = a21s_mbox_pa();
++		for (const char *c = prefix; *c && n < BOOT_LINE_LENGTH - 1; c++) {
++			ba->commandLine[n++] = *c;
++		}
++		for (int shift = 60; shift >= 0 && n < BOOT_LINE_LENGTH - 1; shift -= 4) {
++			ba->commandLine[n++] = hex[(address >> shift) & 0xf];
++		}
++		if (n < BOOT_LINE_LENGTH - 1) ba->commandLine[n++] = ' ';
++	}
+ 	if (block_enabled) {
+ 		static const char prefix[] = "ufs_shared_pa=0x";
+ 		static const char hex[] = "0123456789abcdef";
+diff --git a/xnuloader/platform.h b/xnuloader/platform.h
+index affe54c1..cdce8853 100644
+--- a/xnuloader/platform.h
++++ b/xnuloader/platform.h
+@@ -25,6 +25,7 @@ struct platform {
+ 	uint64_t timer_hz;               /* the timer's frequency where CNTFRQ_EL0 reads 0 (the firmware never set it), 0: none */
+ 	uint64_t recovery_pmu;           /* Samsung: the PMU whose INFORM registers send a restart into recovery (recovery_after_reset) */
+ 	uint32_t pmu_swreset;            /* ... and its SWRESET register's offset: the restart itself (platform_restart), 0: none */
++	uint32_t pmu_swreset_value;      /* value written to SWRESET (default 1 when 0; Exynos 850 uses 2) */
+ 	uint64_t gic_redist_size;        /* the redistributors' region, where it is not 1 MB (GICv4 frames are 256 KB a core) */
+ 	const char *compatible;          /* told apart by this in the device tree's root "compatible" instead (platform_from_fdt) */
+ 	uint64_t exynos_wdt;             /* Samsung Exynos: the cluster watchdog armed for the run (exynos_wdt_start), 0: none */
+diff --git a/xnuloader/platforms/a21s.c b/xnuloader/platforms/a21s.c
+new file mode 100644
+index 00000000..d1074eea
+--- /dev/null
++++ b/xnuloader/platforms/a21s.c
+@@ -0,0 +1,423 @@
++/*
++ * Samsung Galaxy A21s (SM-A217F), Exynos 850 (S5E3830), booted via the eMMC stage-1 EFI shim.
++ *
++ * Memory layout (from S-Boot's FDT and /proc/iomem):
++ *   Bank 0  0x80000000..0xBC8FFFFF  (0x80000000..0x855FFFFF kernel/ramdisk, 0x8A000000..0x8A5FFFFF FDT,
++ *                                    0x90000000..0x9004AFFF sec_debug, 0xA0000000..0xAFFFFFFF loader/shim)
++ *   Bank 1  0xC0000000..0xDFFFFFFF  (0xC3000000..0xC307FFFF seclog, 0xC4000000..0xC7FFFFFF moved payload,
++ *                                    0xD0000000..0xD87FFFFF Shannon cp_rmem, 0xDB900000..0xDC3FFFFF camera)
++ *   Bank 2  0xE0D00000..0xFFFFFFFF  (ABOX 0xE6C00000, SCSC 0xE9400000, pstore 0xF0F10000, GOP FB 0xFA000000)
++ *   High    0x880000000..0x8FFFFFFFF (XNU primary 1536 MiB window at 0x880000000..0x8DFFFFFFF; 0x8E0000000+ carved out)
++ */
++static const uint64_t a21s_extra_ram[][2] = {
++	{ 0x86000000, 0x8A000000 },
++	{ 0x8A800000, 0x90000000 },
++	{ 0x91400000, 0xA0000000 },
++	{ 0xB0000000, 0xBC800000 },
++	{ 0xC0000000, 0xC3000000 },
++	{ 0xC8000000, 0xD0000000 },
++	{ 0xD8800000, 0xDB800000 },
++	{ 0xDC400000, 0xE0000000 },
++	{ 0, 0 },
++};
++
++static const struct platform platform_a21s = {
++	.name = "a21s",
++	.io_base = 0x10000000, .io_size = 0x10000000,
++	.gic_dist = 0x12a01000, .gic_cpu = 0x12a02000,
++	.cores = 8,
++	.core_mpidr = (const uint32_t[]){ 0x000, 0x001, 0x002, 0x003, 0x100, 0x101, 0x102, 0x103 },
++	.timer_hz = 26000000,
++	.fb_base = 0xfa000000,
++	.vol_down_reg = 0x11850000 + 0x24, .vol_down_bit = 0,
++	.ram_dump = 0xf0f10000, .ram_dump_size = 0x4000,
++	.ram_log = 0xf0f14000, .ram_log_size = 0x4000,
++	.log_other_cpu = 1,
++	.affinity_unreliable = 1,
++	.recovery_pmu = 0x11860000, .pmu_swreset = 0x3a00, .pmu_swreset_value = 2,
++	.payload_home = 0xC4000000,
++	.keep_out = {
++		{ 0xD0000000, 0x08800000, "CP: modem_if" },
++		{ 0x8E0000000, 0x20000000, "upper reserved DRAM" },
++	},
++	.extra_ram = a21s_extra_ram,
++};
++
++/* ---------------- Core-0 Himax HX83112A SPI1 + GPIO_ALIVE key poller ---------------- */
++
++#define A21S_CMU        0x11C00000ULL
++#define A21S_USIMODE    0x11C22000ULL
++#define A21S_GPM        0x11C30000ULL
++#define A21S_SPI        0x11D00000ULL
++#define A21S_GPA        0x11850000ULL
++#define A21S_SWRESET_PA 0x11863A00ULL
++#define A21S_MBOX_MAGIC 0x584f424d53313241ULL
++#define A21S_MBOX_EVENTS 128
++#define A21S_FINGERS    10
++#define A21S_EV_LEN     56
++#define A21S_STALE_MS   150
++#define A21S_REG32(pa)  (*(volatile uint32_t *)(uintptr_t)(pa))
++
++struct a21s_mbox_event {
++	uint32_t type;
++	uint32_t finger;
++	uint32_t x, y;
++};
++
++struct a21s_mbox {
++	uint64_t magic;
++	uint32_t version, head;
++	uint32_t chip, events_size;
++	uint64_t irqs, frames, bad;
++	struct a21s_mbox_event ev[A21S_MBOX_EVENTS];
++	uint64_t pad_hb[2];
++	volatile uint64_t xnu_hb;
++	uint64_t pad_tail[5];
++} __attribute__((aligned(64)));
++
++static struct a21s_mbox a21s_mbox;
++static struct {
++	uint8_t down;
++	uint32_t x, y;
++} a21s_fing[A21S_FINGERS];
++static uint64_t a21s_probe_at, a21s_keys_at, a21s_last_frame, a21s_skip_until;
++static int a21s_up_posted, a21s_dn_posted, a21s_chord;
++
++static uint64_t
++a21s_ms(void)
++{
++	return READ_SYSREG(CNTVCT_EL0) / 26000ULL;
++}
++
++static void
++a21s_udelay(uint32_t us)
++{
++	uint64_t end = READ_SYSREG(CNTVCT_EL0) + (uint64_t)us * 26ULL;
++	while (READ_SYSREG(CNTVCT_EL0) < end) {
++	}
++}
++
++static void
++a21s_post(uint32_t type, uint32_t finger, uint32_t x, uint32_t y)
++{
++	struct a21s_mbox_event *e = &a21s_mbox.ev[a21s_mbox.head % A21S_MBOX_EVENTS];
++	e->type = type;
++	e->finger = finger;
++	e->x = x;
++	e->y = y;
++	clean_dcache((uint64_t)(uintptr_t)e, (uint64_t)(uintptr_t)(e + 1));
++	a21s_mbox.head++;
++	clean_dcache((uint64_t)(uintptr_t)&a21s_mbox, (uint64_t)(uintptr_t)&a21s_mbox + 48);
++}
++
++static void
++a21s_gpio_func(uint32_t bank, int pin, uint32_t fn)
++{
++	A21S_REG32(A21S_GPM + bank) = (A21S_REG32(A21S_GPM + bank) & ~(0xfu << (pin * 4))) | (fn << (pin * 4));
++}
++
++static void
++a21s_cs(int on)
++{
++	uint32_t d = A21S_REG32(A21S_GPM + 0x64);
++	A21S_REG32(A21S_GPM + 0x64) = on ? (d & ~1u) : (d | 1u);
++	(void)A21S_REG32(A21S_GPM + 0x64);
++	__asm__ volatile ("dsb sy" ::: "memory");
++}
++
++static void
++a21s_spi_flush(void)
++{
++	uint32_t ch = A21S_REG32(A21S_SPI + 0x00) & ~3u;
++	A21S_REG32(A21S_SPI + 0x20) = 0;
++	A21S_REG32(A21S_SPI + 0x00) = ch;
++	A21S_REG32(A21S_SPI + 0x00) = ch | (1u << 5);
++	for (int i = 0; i < 1000 && ((A21S_REG32(A21S_SPI + 0x14) >> 6) & 0x7f); i++) {
++	}
++	for (int i = 0; i < 200 && ((A21S_REG32(A21S_SPI + 0x14) >> 15) & 0x7f); i++) {
++		(void)A21S_REG32(A21S_SPI + 0x1C);
++	}
++	A21S_REG32(A21S_SPI + 0x00) = ch;
++	A21S_REG32(A21S_SPI + 0x24) = 0x1e;
++	A21S_REG32(A21S_SPI + 0x24) = 0;
++}
++
++static void
++a21s_hw_init(void)
++{
++	static const uint32_t gates[] = { 0x2018, 0x2040, 0x2044, 0x2048 };
++	for (int i = 0; i < 4; i++) {
++		A21S_REG32(A21S_CMU + gates[i]) |= (1u << 20) | (1u << 21);
++	}
++	A21S_REG32(A21S_CMU + 0x1804) = (A21S_REG32(A21S_CMU + 0x1804) & ~0x1fu) | 3;
++	for (int i = 0; i < 10000 && (A21S_REG32(A21S_CMU + 0x1804) & (1u << 16)); i++) {
++	}
++	A21S_REG32(A21S_USIMODE) = 2;
++	a21s_gpio_func(0x00, 0, 2);
++	a21s_gpio_func(0x20, 0, 2);
++	a21s_gpio_func(0x40, 0, 2);
++	for (int b = 0; b < 3; b++) {
++		A21S_REG32(A21S_GPM + b * 0x20 + 8) &= ~3u;
++	}
++	A21S_REG32(A21S_GPM + 0x64) |= 1u;
++	a21s_gpio_func(0x60, 0, 1);
++	A21S_REG32(A21S_GPM + 0x68) &= ~3u;
++	A21S_REG32(A21S_GPA) &= ~0xfu;
++	A21S_REG32(A21S_SPI + 0xC4) = 0;
++	A21S_REG32(A21S_SPI + 0x0C) = 1;
++	A21S_REG32(A21S_SPI + 0x10) = 0;
++	A21S_REG32(A21S_SPI + 0x08) = 0;
++	A21S_REG32(A21S_SPI + 0x20) = 0;
++	A21S_REG32(A21S_SPI + 0x24) = 0x1e;
++	A21S_REG32(A21S_SPI + 0x24) = 0;
++	A21S_REG32(A21S_SPI + 0x28) = 0;
++	A21S_REG32(A21S_SPI + 0x00) = 0;
++	A21S_REG32(A21S_SPI + 0x08) = 0x3ffu << 19;
++	A21S_REG32(A21S_SPI + 0x2C) = 0;
++	a21s_spi_flush();
++}
++
++static int
++a21s_xfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
++{
++	uint32_t done = 0;
++	a21s_cs(1);
++	A21S_REG32(A21S_SPI + 0x0C) = 0;
++	(void)A21S_REG32(A21S_SPI + 0x0C);
++	a21s_udelay(5);
++	while (done < len) {
++		uint32_t n = len - done > 32 ? 32 : len - done, got = 0;
++		uint64_t t;
++		a21s_spi_flush();
++		for (uint32_t i = 0; i < n; i++) {
++			A21S_REG32(A21S_SPI + 0x18) = tx ? tx[done + i] : 0;
++		}
++		A21S_REG32(A21S_SPI + 0x00) |= 3u;
++		t = a21s_ms() + 20;
++		while (got < n) {
++			if ((A21S_REG32(A21S_SPI + 0x14) >> 15) & 0x7f) {
++				uint8_t b = (uint8_t)A21S_REG32(A21S_SPI + 0x1C);
++				if (rx) rx[done + got] = b;
++				got++;
++			} else if (a21s_ms() > t) {
++				break;
++			}
++		}
++		A21S_REG32(A21S_SPI + 0x00) &= ~3u;
++		if (got != n) {
++			A21S_REG32(A21S_SPI + 0x0C) = 1;
++			a21s_cs(0);
++			return -1;
++		}
++		done += n;
++	}
++	a21s_udelay(2);
++	A21S_REG32(A21S_SPI + 0x0C) = 1;
++	(void)A21S_REG32(A21S_SPI + 0x0C);
++	a21s_cs(0);
++	a21s_udelay(50);
++	return 0;
++}
++
++static int
++a21s_hx_write(uint8_t reg, const uint8_t *d, uint32_t n)
++{
++	uint8_t b[16];
++	b[0] = 0xF2;
++	b[1] = reg;
++	for (uint32_t i = 0; i < n && i < 12; i++) b[2 + i] = d[i];
++	return a21s_xfer(b, NULL, 2 + n);
++}
++
++static int
++a21s_hx_read(uint8_t reg, uint8_t *d, uint32_t n)
++{
++	uint8_t tx[64], rx[64];
++	if (n + 3 > sizeof(rx)) return -1;
++	tx[0] = 0xF3;
++	tx[1] = reg;
++	tx[2] = 0;
++	for (uint32_t i = 3; i < n + 3; i++) tx[i] = 0;
++	if (a21s_xfer(tx, rx, n + 3)) return -1;
++	for (uint32_t i = 0; i < n; i++) d[i] = rx[3 + i];
++	return 0;
++}
++
++static int
++a21s_hx_wake(void)
++{
++	uint8_t c = 0x31, i4 = 0x10, r1 = 0, r2 = 0;
++	(void)a21s_hx_read(0x13, &r1, 1);
++	for (int n = 0; n < 10; n++) {
++		if (!a21s_hx_write(0x13, &c, 1) && !a21s_hx_write(0x0d, &i4, 1) &&
++		    !a21s_hx_read(0x13, &r1, 1) && !a21s_hx_read(0x0d, &r2, 1) &&
++		    r1 == 0x31 && r2 == 0x10) {
++			return 0;
++		}
++		a21s_udelay(1000);
++	}
++	return -1;
++}
++
++static int
++a21s_read_icid(uint32_t *id)
++{
++	uint8_t a[4] = { 0xd0, 0x00, 0x00, 0x90 }, z[4] = { 0, 0, 0, 0 }, v[4];
++	(void)a21s_hx_wake();
++	if (a21s_hx_write(0x00, a, 4) || a21s_hx_write(0x0c, z, 4) || a21s_hx_read(0x08, v, 4)) {
++		return -1;
++	}
++	*id = (uint32_t)v[0] | ((uint32_t)v[1] << 8) | ((uint32_t)v[2] << 16) | ((uint32_t)v[3] << 24);
++	return 0;
++}
++
++static void
++a21s_input_init(void)
++{
++	memset(&a21s_mbox, 0, sizeof(a21s_mbox));
++	memset(a21s_fing, 0, sizeof(a21s_fing));
++	a21s_probe_at = a21s_keys_at = a21s_last_frame = a21s_skip_until = 0;
++	a21s_up_posted = a21s_dn_posted = a21s_chord = 0;
++	a21s_mbox.version = 1;
++	a21s_mbox.events_size = sizeof(struct a21s_mbox_event);
++	a21s_mbox.magic = A21S_MBOX_MAGIC;
++	clean_dcache((uint64_t)(uintptr_t)&a21s_mbox, (uint64_t)(uintptr_t)&a21s_mbox + sizeof(a21s_mbox));
++}
++
++static uint64_t
++a21s_mbox_pa(void)
++{
++	return (uint64_t)(uintptr_t)&a21s_mbox;
++}
++
++static void
++a21s_release_all(void)
++{
++	for (int i = 0; i < A21S_FINGERS; i++) {
++		if (a21s_fing[i].down) {
++			a21s_fing[i].down = 0;
++			a21s_post(3, (uint32_t)i, a21s_fing[i].x, a21s_fing[i].y);
++		}
++	}
++	a21s_last_frame = 0;
++}
++
++static void
++a21s_frame(const uint8_t *ev)
++{
++	for (int i = 0; i < A21S_FINGERS; i++) {
++		uint32_t x = ((uint32_t)ev[i * 4] << 8) | ev[i * 4 + 1];
++		uint32_t y = ((uint32_t)ev[i * 4 + 2] << 8) | ev[i * 4 + 3];
++		if (x != 0xffff && y != 0xffff) {
++			if (!a21s_fing[i].down) {
++				a21s_fing[i].down = 1;
++				a21s_fing[i].x = x;
++				a21s_fing[i].y = y;
++				a21s_post(1, (uint32_t)i, x, y);
++			} else if (a21s_fing[i].x != x || a21s_fing[i].y != y) {
++				a21s_fing[i].x = x;
++				a21s_fing[i].y = y;
++				a21s_post(2, (uint32_t)i, x, y);
++			}
++		} else if (a21s_fing[i].down) {
++			a21s_fing[i].down = 0;
++			a21s_post(3, (uint32_t)i, a21s_fing[i].x, a21s_fing[i].y);
++		}
++	}
++}
++
++static void
++a21s_keys(void)
++{
++	uint32_t gpa0 = A21S_REG32(A21S_GPA + 4), gpa1 = A21S_REG32(A21S_GPA + 0x24);
++	int up = !(gpa0 & (1u << 7)), dn = !(gpa1 & 1u), both = up && dn;
++	static int last_up, last_dn;
++	static uint64_t both_since;
++	if (up != last_up || dn != last_dn) {
++		last_up = up;
++		last_dn = dn;
++		return;
++	}
++	if (both) {
++		uint64_t now = a21s_ms();
++		if (!both_since) {
++			both_since = now;
++		} else if (now - both_since >= 4500) {
++			*(volatile uint32_t *)(uintptr_t)A21S_SWRESET_PA = 2U;
++			__asm__ volatile ("dsb sy; isb" ::: "memory");
++		}
++	} else {
++		both_since = 0;
++	}
++	if (both != a21s_chord) {
++		a21s_chord = both;
++		a21s_post(both ? 4 : 5, 1, 0, 0);
++	}
++	if (up != a21s_up_posted && (!up || !dn)) {
++		a21s_up_posted = up;
++		a21s_post(up ? 4 : 5, 2, 0, 0);
++	}
++	if (dn != a21s_dn_posted && (!dn || !up)) {
++		a21s_dn_posted = dn;
++		a21s_post(dn ? 4 : 5, 3, 0, 0);
++	}
++}
++
++static void
++a21s_input_poll(void)
++{
++	uint64_t now = a21s_ms();
++	if (now - a21s_keys_at >= 10) {
++		a21s_keys_at = now;
++		a21s_keys();
++	}
++	if (!a21s_mbox.chip) {
++		if (now >= a21s_probe_at) {
++			uint32_t id = 0;
++			a21s_probe_at = now + 200;
++			a21s_hw_init();
++			if (!a21s_read_icid(&id) && id == 0x83112a00U) {
++				a21s_mbox.chip = 1;
++				clean_dcache((uint64_t)(uintptr_t)&a21s_mbox, (uint64_t)(uintptr_t)&a21s_mbox + 48);
++			}
++		}
++		return;
++	}
++	if (A21S_REG32(A21S_GPA + 4) & 1) {
++		a21s_skip_until = 0;
++		if (a21s_last_frame && now - a21s_last_frame > A21S_STALE_MS) {
++			a21s_release_all();
++		}
++		return;
++	}
++	if (now < a21s_skip_until) return;
++	a21s_skip_until = now + 3;
++	{
++		uint8_t ev[A21S_EV_LEN];
++		uint32_t sum = 0, any = 0;
++		int good = 0;
++		a21s_mbox.irqs++;
++		for (int attempt = 0; attempt < 3 && !good; attempt++) {
++			if (attempt) a21s_udelay(300);
++			sum = any = 0;
++			if (a21s_hx_read(0x30, ev, A21S_EV_LEN)) continue;
++			for (int i = 0; i < A21S_EV_LEN; i++) {
++				sum += ev[i];
++				any |= i < 52 ? ev[i] : 0;
++			}
++			if (ev[52] == 0xff && (sum & 0xff) == 0) {
++				a21s_release_all();
++				return;
++			}
++			good = (sum & 0xff) == 0 && any;
++		}
++		if (!good) {
++			a21s_mbox.bad++;
++			return;
++		}
++		a21s_mbox.frames++;
++		a21s_frame(ev);
++		a21s_last_frame = a21s_ms();
++		clean_dcache((uint64_t)(uintptr_t)&a21s_mbox, (uint64_t)(uintptr_t)&a21s_mbox + 48);
++	}
++}
+diff --git a/xnuloader/smp.c b/xnuloader/smp.c
+index 07700032..6b83985f 100644
+--- a/xnuloader/smp.c
++++ b/xnuloader/smp.c
+@@ -19,7 +19,7 @@
+ /* each alone in a cache line: one core reads them with its caches off */
+ static struct {
+ 	uint64_t entry, boot_args;
+-} other_cpu_start __attribute__((aligned(64)));
++} other_cpu_start __attribute__((aligned(64), used));
+ volatile uint64_t other_cpu_stage __attribute__((aligned(64)));  /* 1: that core has reached other_cpu_entry */
+ volatile uint64_t other_cpu_done __attribute__((aligned(64)));   /* 1: the kernel is back (other_cpu_return_stub) */
+ uint64_t psci_by_hvc __attribute__((aligned(64)));
+@@ -30,7 +30,9 @@ __asm__ (
+         ".text\n"
+         ".balign 64\n"
+         ".globl other_cpu_entry\n"
+-        "other_cpu_entry:\n"                    /* x0 = &other_cpu_start; MMU and caches are off */
++        "other_cpu_entry:\n"                    /* MMU and caches are off; Exynos 850 EL3 overwrites x0 */
++        "  adrp x0, other_cpu_start\n"
++        "  add  x0, x0, :lo12:other_cpu_start\n"
+         "  msr daifset, #0xf\n"
+         /* until the kernel has vectors of its own, an exception must not go nowhere */
+         "  adrp x9, other_cpu_vectors\n"
+diff --git a/xnuloader/ufs_service.c b/xnuloader/ufs_service.c
+index 7280b46f..27b5266f 100644
+--- a/xnuloader/ufs_service.c
++++ b/xnuloader/ufs_service.c
+@@ -542,6 +542,8 @@ block_parse_guid(const char *s, efi_guid *g)
+ 	return 1;
+ }
+ 
++static void a21s_add_modem_partitions(void);
++
+ static void
+ block_start(void)
+ {
+@@ -628,6 +630,7 @@ block_start(void)
+ 		}
+ 	}
+ 	BS->free_pool(handles);
++	a21s_add_modem_partitions();
+ 	for (uint64_t u = 0; u < nunits; u++) {
+ 		struct loader_block_part *bp = &block_shared.part[block_shared.parts];
+ 		char *n = bp->name;
+@@ -695,6 +698,232 @@ block_start(void)
+  * through Block I/O -- Qualcomm's driver finishes them from the UEFI timer, which besides does
+  * not tick on core 0 while the kernel runs.  So one request at a time, synchronously.
+  */
++
++/* ---- Exynos 850 eMMC (dw_mmc @ 0x12100000) read-only GPT RADIO & EFS partitions for platform_a21s ---- */
++#define A21S_MMC_PA         0x12100000ULL
++#define A21S_MMC_CTRL       0x00
++#define A21S_MMC_BLKSIZ     0x1c
++#define A21S_MMC_BYTCNT     0x20
++#define A21S_MMC_CMDARG     0x28
++#define A21S_MMC_CMD        0x2c
++#define A21S_MMC_RINTSTS    0x44
++#define A21S_MMC_STATUS     0x48
++#define A21S_MMC_HCON       0x70
++#define A21S_MMC_BMOD       0x80
++#define A21S_MMC_DATA       0x200
++#define A21S_CMD_START      (1u << 31)
++#define A21S_CMD_HOLD       (1u << 29)
++#define A21S_CMD_WAITPRV    (1u << 13)
++#define A21S_CMD_AUTOSTOP   (1u << 12)
++#define A21S_CMD_DATA       (1u << 9)
++#define A21S_CMD_CRC        (1u << 8)
++#define A21S_CMD_RESP       (1u << 6)
++#define A21S_INT_DTO        (1u << 3)
++#define A21S_INT_ACD        (1u << 14)
++#define A21S_INT_ERR        ((1u<<1)|(1u<<6)|(1u<<7)|(1u<<8)|(1u<<9)|(1u<<10)|(1u<<12)|(1u<<13)|(1u<<15))
++
++struct a21s_gpt_bio {
++	efi_block_io bio;
++	efi_block_media media;
++	uint64_t first_lba;
++	uint64_t blocks;
++};
++static struct a21s_gpt_bio a21s_gpt_bios[2];
++static int a21s_mmc_wide64;
++
++static inline uint32_t a21s_mr(uint32_t o) { return *(volatile uint32_t *)(uintptr_t)(A21S_MMC_PA + o); }
++static inline void a21s_mw(uint32_t o, uint32_t v) { *(volatile uint32_t *)(uintptr_t)(A21S_MMC_PA + o) = v; }
++
++static int
++a21s_mmc_read_chunk(uint64_t lba, uint32_t n, uint8_t *buf)
++{
++	uint64_t hz_ms = 26000ULL;
++	uint64_t t = READ_SYSREG(CNTVCT_EL0) + 500ULL * hz_ms;
++	while (a21s_mr(A21S_MMC_STATUS) & ((1u << 9) | (1u << 10))) {
++		if (READ_SYSREG(CNTVCT_EL0) > t) return -1;
++	}
++	a21s_mw(A21S_MMC_CTRL, a21s_mr(A21S_MMC_CTRL) & ~(1u << 25));
++	a21s_mw(A21S_MMC_BMOD, a21s_mr(A21S_MMC_BMOD) & ~(1u << 7));
++	a21s_mw(A21S_MMC_CTRL, a21s_mr(A21S_MMC_CTRL) | (1u << 1));
++	for (int i = 0; i < 100000 && (a21s_mr(A21S_MMC_CTRL) & (1u << 1)); i++) {
++	}
++	a21s_mw(A21S_MMC_BLKSIZ, 512);
++	a21s_mw(A21S_MMC_BYTCNT, n * 512);
++	a21s_mw(A21S_MMC_RINTSTS, 0xffffffffu);
++	uint32_t cmd = 18u | A21S_CMD_RESP | A21S_CMD_CRC | A21S_CMD_DATA | A21S_CMD_WAITPRV | A21S_CMD_AUTOSTOP |
++	               A21S_CMD_START | A21S_CMD_HOLD;
++	t = READ_SYSREG(CNTVCT_EL0) + 1000ULL * hz_ms;
++	a21s_mw(A21S_MMC_CMDARG, (uint32_t)lba);
++	a21s_mw(A21S_MMC_CMD, cmd);
++	while (a21s_mr(A21S_MMC_CMD) & A21S_CMD_START) {
++		if (READ_SYSREG(CNTVCT_EL0) > t) return -2;
++	}
++	uint32_t left = n * 512;
++	uint32_t *p = (uint32_t *)(void *)buf;
++	uint64_t deadline = READ_SYSREG(CNTVCT_EL0) + 3000ULL * hz_ms;
++	while (left > 0) {
++		uint32_t s = a21s_mr(A21S_MMC_RINTSTS);
++		if (s & A21S_INT_ERR) {
++			a21s_mw(A21S_MMC_RINTSTS, 0xffffffffu);
++			return -3;
++		}
++		uint32_t fc = (a21s_mr(A21S_MMC_STATUS) >> 17) & 0x1fffu;
++		if (!fc) {
++			if (READ_SYSREG(CNTVCT_EL0) > deadline) return -4;
++			continue;
++		}
++		deadline = READ_SYSREG(CNTVCT_EL0) + 3000ULL * hz_ms;
++		if (a21s_mmc_wide64) {
++			volatile uint64_t *d = (volatile uint64_t *)(uintptr_t)(A21S_MMC_PA + A21S_MMC_DATA);
++			while (fc-- && left >= 8) {
++				uint64_t v = *d;
++				p[0] = (uint32_t)v;
++				p[1] = (uint32_t)(v >> 32);
++				p += 2;
++				left -= 8;
++			}
++		} else {
++			volatile uint32_t *d = (volatile uint32_t *)(uintptr_t)(A21S_MMC_PA + A21S_MMC_DATA);
++			while (fc-- && left >= 4) {
++				*p++ = *d;
++				left -= 4;
++			}
++		}
++	}
++	t = READ_SYSREG(CNTVCT_EL0) + 1000ULL * hz_ms;
++	while (!(a21s_mr(A21S_MMC_RINTSTS) & A21S_INT_DTO) && READ_SYSREG(CNTVCT_EL0) < t) {
++	}
++	t = READ_SYSREG(CNTVCT_EL0) + 500ULL * hz_ms;
++	while (!(a21s_mr(A21S_MMC_RINTSTS) & A21S_INT_ACD) && READ_SYSREG(CNTVCT_EL0) < t) {
++	}
++	uint32_t s = a21s_mr(A21S_MMC_RINTSTS);
++	a21s_mw(A21S_MMC_RINTSTS, 0xffffffffu);
++	return (s & A21S_INT_ERR) ? -5 : 0;
++}
++
++static int
++a21s_mmc_read(uint64_t lba, uint32_t n, void *buf)
++{
++	uint8_t *b = (uint8_t *)buf;
++	while (n > 0) {
++		uint32_t c = n > 2048 ? 2048 : n;
++		if (a21s_mmc_read_chunk(lba, c, b) != 0) return -1;
++		lba += c;
++		n -= c;
++		b += (uint64_t)c * 512ULL;
++	}
++	return 0;
++}
++
++static efi_status EFIAPI
++a21s_gpt_bio_read(efi_block_io *self, uint32_t media_id, uint64_t lba, uint64_t size, void *buf)
++{
++	struct a21s_gpt_bio *g = (struct a21s_gpt_bio *)(void *)self;
++	(void)media_id;
++	if ((size & 511ULL) != 0 || lba >= g->blocks || (size >> 9) > g->blocks - lba) {
++		return 0x8000000000000002ULL;
++	}
++	return a21s_mmc_read(g->first_lba + lba, (uint32_t)(size >> 9), buf) == 0 ? 0 : 0x8000000000000007ULL;
++}
++
++static efi_status EFIAPI
++a21s_gpt_bio_write(efi_block_io *self, uint32_t media_id, uint64_t lba, uint64_t size, void *buf)
++{
++	(void)self; (void)media_id; (void)lba; (void)size; (void)buf;
++	return 0x8000000000000008ULL;
++}
++
++static efi_status EFIAPI
++a21s_gpt_bio_flush(efi_block_io *self)
++{
++	(void)self;
++	return 0;
++}
++
++static int
++a21s_ci_eq(const char *a, const char *b)
++{
++	while (*a && *b) {
++		char ca = (*a >= 'a' && *a <= 'z') ? (char)(*a - 32) : *a;
++		char cb = (*b >= 'a' && *b <= 'z') ? (char)(*b - 32) : *b;
++		if (ca != cb) return 0;
++		a++;
++		b++;
++	}
++	return *a == 0 && *b == 0;
++}
++
++static void
++a21s_add_modem_partitions(void)
++{
++	static const char *const want[2] = { "RADIO", "EFS" };
++	static uint8_t hdr[512], ents[128 * 128];
++
++	if (PLAT != &platform_a21s) return;
++	a21s_mmc_wide64 = (((a21s_mr(A21S_MMC_HCON) >> 7) & 7u) == 2u) ? 1 : 0;
++	if (a21s_mmc_read(1, 1, hdr) != 0 || memcmp(hdr, "EFI PART", 8) != 0) {
++		print("ufs: a21s eMMC GPT header unreadable\n");
++		return;
++	}
++	uint64_t elba = *(uint64_t *)(void *)(hdr + 72);
++	uint32_t ne = *(uint32_t *)(void *)(hdr + 80), es = *(uint32_t *)(void *)(hdr + 84);
++	if (es != 128 || ne == 0 || ne > 128) return;
++	if (a21s_mmc_read(elba, (ne * es + 511u) / 512u, ents) != 0) return;
++
++	for (unsigned w = 0; w < 2 && block_shared.parts < BLOCK_MAX_PARTS; w++) {
++		int exists = 0;
++		for (uint32_t p = 0; p < block_shared.parts; p++) {
++			if (a21s_ci_eq(block_shared.part[p].name, want[w])) exists = 1;
++		}
++		if (exists) continue;
++		for (uint32_t i = 0; i < ne; i++) {
++			const uint8_t *e = ents + i * es;
++			int used = 0;
++			char nm[40];
++			for (int k = 0; k < 16; k++) used |= e[k];
++			if (!used) continue;
++			int j = 0;
++			for (; j < 36; j++) {
++				uint16_t c = *(const uint16_t *)(const void *)(e + 56 + 2 * j);
++				if (!c) break;
++				nm[j] = c < 128 ? (char)c : '?';
++			}
++			nm[j] = 0;
++			if (!a21s_ci_eq(nm, want[w])) continue;
++			uint64_t first = *(const uint64_t *)(const void *)(e + 32);
++			uint64_t last = *(const uint64_t *)(const void *)(e + 40);
++			if (last < first) break;
++			struct a21s_gpt_bio *g = &a21s_gpt_bios[w];
++			memset(g, 0, sizeof(*g));
++			g->first_lba = first;
++			g->blocks = last - first + 1ULL;
++			g->media.media_id = 1;
++			g->media.present = 1;
++			g->media.read_only = 1;
++			g->media.block_size = 512;
++			g->media.last_block = g->blocks - 1ULL;
++			g->bio.revision = 0x00020001ULL;
++			g->bio.media = &g->media;
++			g->bio.read_blocks = a21s_gpt_bio_read;
++			g->bio.write_blocks = a21s_gpt_bio_write;
++			g->bio.flush_blocks = a21s_gpt_bio_flush;
++
++			struct loader_block_part *bp = &block_shared.part[block_shared.parts];
++			memset(bp, 0, sizeof(*bp));
++			for (int k = 0; want[w][k] != 0; k++) bp->name[k] = want[w][k];
++			bp->block_size = 512;
++			bp->blocks = g->blocks;
++			bp->start_lba = first;
++			bp->unit = 0xffff;
++			bp->lun = 0xff;
++			block_bios[block_shared.parts++] = &g->bio;
++			print("ufs: a21s eMMC GPT %s: lba %x..%x (%d KB, read-only)\n",
++			    want[w], first, last, (g->blocks * 512ULL) >> 10);
++			break;
++		}
++	}
++}
++
+ static void
+ block_io2_probe(efi_handle h, efi_block_io *bio)
+ {
+@@ -1080,6 +1309,9 @@ run_on_other_cpu(uint64_t mpidr, uint64_t entry, uint64_t boot_args_pa, const st
+ 				wdt_pet();
+ 			}
+ 		}
++		if (PLAT == &platform_a21s) {
++			a21s_input_poll();
++		}
+ 		if (block_enabled) {
+ 			block_poll();
+ 		}
