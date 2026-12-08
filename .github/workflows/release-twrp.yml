@@ -21,13 +21,13 @@ on:
         required: false
         default: "v27.0.1"
       runner:
-        description: "Runner target (warm self-hosted macOS runner or macos-15)"
+        description: "Runner target (GitHub-hosted macos-15 or self-hosted)"
         required: false
         type: choice
-        default: "self-hosted"
+        default: "macos-15"
         options:
-          - "self-hosted"
           - "macos-15"
+          - "self-hosted"
   push:
     tags:
       - "v16*"
@@ -42,7 +42,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && (inputs.target == 'both' || inputs.target == 'ios16')) ||
       (github.event_name == 'push' && startsWith(github.ref_name, 'v16'))
-    runs-on: ${{ inputs.runner || 'self-hosted' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 90
     steps:
       - name: Checkout repository (ios16)
@@ -102,13 +102,10 @@ jobs:
 
   build-ios27:
     name: Build iOS 27 TWRP Flashable
-    needs: [build-ios16]
     if: >-
-      !cancelled() &&
-      (needs.build-ios16.result == 'success' || needs.build-ios16.result == 'skipped') &&
-      ((github.event_name == 'workflow_dispatch' && (inputs.target == 'both' || inputs.target == 'ios27')) ||
-      (github.event_name == 'push' && startsWith(github.ref_name, 'v27')))
-    runs-on: ${{ inputs.runner || 'self-hosted' }}
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'both' || inputs.target == 'ios27')) ||
+      (github.event_name == 'push' && startsWith(github.ref_name, 'v27'))
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 90
     steps:
       - name: Checkout repository (main)
