@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-B=/Users/user/a21s-ios27
+B="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$B/bin:/opt/homebrew/bin:$PATH"
 export TOOLS_BIN="$B/bin"
 export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer

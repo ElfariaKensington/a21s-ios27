@@ -2,7 +2,7 @@
 """Fast, bit-for-bit verified 1 MiB delta sync of out/root-slim.img -> /data/ios/system over ADB."""
 import os, struct, subprocess, sys, time
 
-BASE = "/Users/user/a21s-ios27"
+BASE = os.path.dirname(os.path.abspath(__file__))
 ONDEV = f"{BASE}/recovered-a21s/a21s/tools/ondevice"
 CHUNK = 1024 * 1024
 

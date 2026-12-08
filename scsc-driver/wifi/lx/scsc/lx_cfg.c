@@ -471,7 +471,24 @@ station_scan(const struct hakios_sta_scan *what)
 
 	lx_os_lock();
 	c.scan_over = 0;
-	c.heard_count = 0;
+	if (c.heard != NULL && c.slots != NULL && c.heard_at != NULL) {
+		unsigned long long now_ns = lx_os_nanoseconds();
+		unsigned dst = 0;
+		for (unsigned i = 0; i < c.heard_count; i++) {
+			bool is_joined = c.joined && memcmp(c.heard[i].bssid, c.target.bssid, ETH_ALEN) == 0;
+			if (!is_joined && now_ns > c.heard_at[i] && now_ns - c.heard_at[i] > 90000000000ULL)
+				continue;
+			if (dst != i) {
+				c.heard[dst] = c.heard[i];
+				c.slots[dst] = c.slots[i];
+				c.slots[dst].bss.ies = &c.slots[dst].u.ies;
+				c.slots[dst].bss.beacon_ies = &c.slots[dst].u.ies;
+				c.heard_at[dst] = c.heard_at[i];
+			}
+			dst++;
+		}
+		c.heard_count = dst;
+	}
 	lx_os_unlock();
 
 	error = slsi_scan(c.wiphy, request);
@@ -962,8 +979,18 @@ boundary_link_quality(struct hakios_sta_quality *quality)
 	if (error != 0 || !(sinfo.filled & BIT_ULL(NL80211_STA_INFO_SIGNAL)) || sinfo.signal >= 0)
 		return (error < 0 ? -error : EIO);
 	lx_os_lock();
-	if (c.joined)
+	if (c.joined) {
 		c.target.rssi = sinfo.signal;
+		if (c.heard != NULL && c.heard_at != NULL) {
+			unsigned long long now_ns = lx_os_nanoseconds();
+			for (unsigned i = 0; i < c.heard_count; i++) {
+				if (memcmp(c.heard[i].bssid, c.target.bssid, ETH_ALEN) == 0) {
+					c.heard[i].rssi = sinfo.signal;
+					c.heard_at[i] = now_ns;
+				}
+			}
+		}
+	}
 	lx_os_unlock();
 	quality->rssi = sinfo.signal;
 	quality->tx_rate = (sinfo.filled & BIT_ULL(NL80211_STA_INFO_TX_BITRATE)) ? (uint16_t)(sinfo.txrate.legacy / 10) : 0;

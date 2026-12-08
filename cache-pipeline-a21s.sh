@@ -4,9 +4,10 @@
 # and make-oracle (--mcpu=cortex-a55) + rewrite-grow rewrite ONLY ARMv8.3+/v8.4+ non-A55 ops.
 set -euo pipefail
 SRC=$1; OUT=$2
-PIPE=/Users/user/a21s-ios27/work/tools/ios27/fullroot/pipeline
-HERE=$PIPE/cache
-TOOLS=/Users/user/a21s-ios27/work/tools/ios27
+BASE="$(cd "$(dirname "$0")" && pwd)"
+PIPE="$BASE/work/tools/ios27/fullroot/pipeline"
+HERE="$PIPE/cache"
+TOOLS="$BASE/work/tools/ios27"
 PY=${PY:-python3}
 mkdir -p "$OUT"; cd "$OUT"
 C=$OUT/c; PRE=$OUT/pre

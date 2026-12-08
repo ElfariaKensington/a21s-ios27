@@ -38,14 +38,16 @@ OUT_ROOT = Path("/Users/user/a21s-ios27/recovered-a21s")
 BASE_REPO = Path("/Users/user/a21s-ios27/refs/ios-s9plus-exynos")
 
 T1_PATH = Path(
-    "/Users/user/.claude/projects/"
-    "-Users-elfaria-Library-Application-Support-Claude-scratch-workspaces-"
-    "08eacc8d-d6ca-4f74-ace5-3c812fe5fa9a-425df394-0782-4bca-8a2c-2ffb8039b89f-"
-    "scratch-2026-11-10-70d4e8/0e7410ee-abf6-4602-b241-56feb16d5e32.jsonl"
+    os.path.expanduser(
+        "~/.claude/projects/-Users-user-a21s-ios-t1/"
+        "0e7410ee-abf6-4602-b241-56feb16d5e32.jsonl"
+    )
 )
 T2_PATH = Path(
-    "/Users/user/.claude/projects/-Users-user-a21s-ios/"
-    "7201d60b-d269-4a51-8c58-7074905f4401.jsonl"
+    os.path.expanduser(
+        "~/.claude/projects/-Users-user-a21s-ios/"
+        "7201d60b-d269-4a51-8c58-7074905f4401.jsonl"
+    )
 )
 
 UPSTREAM_CACHE = OUT_ROOT / "_upstream_cache"

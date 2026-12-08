@@ -2,7 +2,7 @@
 # Unprivileged (zero-sudo) iOS 27.0.1 (24A446) slimmed 8.0 GiB HFSX root builder for Samsung Galaxy A21s (SM-A217F).
 set -euo pipefail
 
-BASE=/Users/user/a21s-ios27
+BASE="$(cd "$(dirname "$0")" && pwd)"
 FR=$BASE/work/tools/ios27/fullroot
 PIPE=$FR/pipeline
 PRIV=$FR/private
@@ -12,8 +12,8 @@ OUT=${1:-$BASE/out/root-slim.img}
 SIZE_GB=${SIZE_GB:-10}
 BUILD_VERSION=24A446
 
-export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
-export PY="$BASE/venv/bin/python"
+if [ -d /Applications/Xcode_27.2.app/Contents/Developer ]; then export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer; else export DEVELOPER_DIR="$(xcode-select -p)"; fi
+export PY="${PY:-$( [ -x "$BASE/venv/bin/python" ] && echo "$BASE/venv/bin/python" || command -v python3 )}"
 export IOS27_PIPELINE="$PIPE"
 export IOS27_PRIVATE="$PRIV"
 export ENABLE_METAL_CA=0
@@ -205,7 +205,7 @@ for cryptex in OS App; do
 done
 
 # Install selected staged apps into /Applications
-for appname in MobileSafari Files Calculator MobileTimer MobileNotes Photos; do
+for appname in MobileSafari Files Calculator MobileTimer MobileNotes Photos MobilePhone MobileSMS InCallService Camera MessagesViewService; do
     bundle="$OSMNT/private/var/staged_system_apps/$appname.app"
     if [ -d "$bundle" ]; then
         /usr/bin/rsync -aH --extended-attributes \
@@ -258,7 +258,7 @@ COMP_LIST="$BASE/out/hfsx-compressed.list"
 USED_MB=$(df -m "$ROOTMNT" | awk 'NR==2{print $3}')
 CACHE_MB=$(du -sm "$CACHE_SRC" | awk '{print $1}')
 echo "used now ${USED_MB} MiB + cache ${CACHE_MB} MiB = $((USED_MB + CACHE_MB)) MiB (budget $((SIZE_GB * 1024 - 700)) MiB)"
-if [ $((USED_MB + CACHE_MB)) -gt $((SIZE_GB * 1024 - 700)) ]; then
+if [ "${PLAIN_ASSETS:-0}" != "1" ] && [ $((USED_MB + CACHE_MB)) -gt $((SIZE_GB * 1024 - 700)) ]; then
     "$PY" "$BASE/compress_hfsx_lz4.py" "$ROOTMNT" "$COMP_LIST"
 else
     "$PY" "$BASE/compress_hfsx_lz4.py" "$ROOTMNT" "$COMP_LIST" prune-only

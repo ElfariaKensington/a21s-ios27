@@ -1,17 +1,499 @@
+diff --git a/bsd/conf/files b/bsd/conf/files
+index e36d4e9..301c945 100644
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -120,6 +120,7 @@ bsd/dev/starlte_usbcon.c	optional scion_generic_arm64
+ bsd/dev/starlte_muic.c	optional scion_generic_arm64
+ bsd/dev/hakios.exynos_hsi2c.c	optional scion_generic_arm64
+ bsd/dev/hakios.exynos_camera.c	optional scion_generic_arm64
++bsd/dev/a21s_camera.c		optional scion_generic_arm64
+ bsd/dev/hakios.ak737x.c	optional scion_generic_arm64
+ bsd/dev/hakios.exynos_camera_rear.c	optional scion_generic_arm64
+ bsd/dev/hakios.exynos_spi.c	optional scion_generic_arm64
+diff --git a/bsd/dev/a21s_camera.c b/bsd/dev/a21s_camera.c
+new file mode 100644
+index 0000000..747992b
+--- /dev/null
++++ b/bsd/dev/a21s_camera.c
+@@ -0,0 +1,430 @@
++#include <sys/param.h>
++#include <sys/systm.h>
++#include <sys/conf.h>
++#include <sys/uio.h>
++#include <sys/errno.h>
++#include <sys/sysctl.h>
++#include <miscfs/devfs/devfs.h>
++#include <kern/locks.h>
++#include <kern/clock.h>
++#include <mach/mach_time.h>
++#include <pexpert/pexpert.h>
++#include <sys/hakios.camera.h>
++
++extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
++void hakios_a21s_camera_init(void);
++
++#define A21S_CAM_W          1280u
++#define A21S_CAM_H          960u
++#define A21S_CAM_STRIDE     (A21S_CAM_W * 5u / 4u)
++#define A21S_CAM_RAW_BYTES  (A21S_CAM_STRIDE * A21S_CAM_H)
++
++#define E850_PINCTRL0_PA    0x11850000u
++#define GPA3_CON            0x0060u
++#define GPA3_DAT            0x0064u
++#define GPA3_PUD            0x0068u
++#define E850_PMU_PA         0x11860000u
++#define PMU_DPHY_ISO        0x0730u
++#define PMU_PD_IS_CONF      0x2100u
++#define PMU_PD_IS_STAT      0x2104u
++#define S2MPB03_ADDR        0x56u
++
++static lck_grp_t *g_cam_grp;
++static lck_mtx_t *g_cam_mtx;
++static uint8_t g_cam_raw_buf[A21S_CAM_RAW_BYTES];
++static uint32_t g_cam_sensor = 1u;
++static uint64_t g_cam_seq = 0;
++static uint64_t g_cam_total_frames = 0;
++static uint32_t g_cam_opens = 0;
++static uint32_t g_cam_exp_lines = 640u;
++static uint32_t g_cam_gain = 64u;
++static uint32_t g_cam_frame_lines = 1266u;
++static uint32_t g_cam_focus = 512u;
++static uint64_t g_cam_last_frame_abs = 0;
++
++static int g_s2mpb03_ack = 0;
++static uint8_t g_s2mpb03_id = 0;
++static uint8_t g_s2mpb03_ctrl = 0;
++static uint32_t g_pd_is_conf = 0;
++static uint32_t g_pd_is_stat = 0;
++static uint32_t g_dphy_iso = 0;
++static int g_cam_major = -1;
++
++static char g_a21s_cam_info[256] = "uninitialized";
++SYSCTL_DECL(_kern_hakios);
++SYSCTL_STRING(_kern_hakios, OID_AUTO, a21s_cam_info, CTLFLAG_RD | CTLFLAG_LOCKED,
++    g_a21s_cam_info, sizeof(g_a21s_cam_info), "Exynos 850 A21s camera hardware & stream status");
++
++static void
++a21s_cam_update_info(void)
++{
++	snprintf(g_a21s_cam_info, sizeof(g_a21s_cam_info),
++	    "major=%d s2mpb03_ack=%d s2mpb03_id=0x%02x ctrl=0x%02x pd_is=0x%x/0x%x dphy=0x%x sensor=%u opens=%u frames=%llu exp=%u gain=%u focus=%u",
++	    g_cam_major, g_s2mpb03_ack, (unsigned)g_s2mpb03_id, (unsigned)g_s2mpb03_ctrl,
++	    g_pd_is_conf, g_pd_is_stat, g_dphy_iso,
++	    g_cam_sensor, g_cam_opens, (unsigned long long)g_cam_total_frames,
++	    g_cam_exp_lines, g_cam_gain, g_cam_focus);
++}
++
++static void
++bb_sda_hi(vm_offset_t gpio)
++{
++	uint32_t c = *(volatile uint32_t *)(gpio + GPA3_CON);
++	*(volatile uint32_t *)(gpio + GPA3_CON) = c & ~(0xfu << 24);
++	delay(4);
++}
++static void
++bb_sda_lo(vm_offset_t gpio)
++{
++	*(volatile uint32_t *)(gpio + GPA3_DAT) &= ~(1u << 6);
++	uint32_t c = *(volatile uint32_t *)(gpio + GPA3_CON);
++	*(volatile uint32_t *)(gpio + GPA3_CON) = (c & ~(0xfu << 24)) | (1u << 24);
++	delay(4);
++}
++static void
++bb_scl_hi(vm_offset_t gpio)
++{
++	uint32_t c = *(volatile uint32_t *)(gpio + GPA3_CON);
++	*(volatile uint32_t *)(gpio + GPA3_CON) = c & ~(0xfu << 20);
++	for (int i = 0; i < 20 && !(*(volatile uint32_t *)(gpio + GPA3_DAT) & (1u << 5)); i++)
++		delay(1);
++	delay(4);
++}
++static void
++bb_scl_lo(vm_offset_t gpio)
++{
++	*(volatile uint32_t *)(gpio + GPA3_DAT) &= ~(1u << 5);
++	uint32_t c = *(volatile uint32_t *)(gpio + GPA3_CON);
++	*(volatile uint32_t *)(gpio + GPA3_CON) = (c & ~(0xfu << 20)) | (1u << 20);
++	delay(4);
++}
++static int
++bb_sda_rd(vm_offset_t gpio)
++{
++	return (int)((*(volatile uint32_t *)(gpio + GPA3_DAT) >> 6) & 1u);
++}
++static bool
++bb_tx_byte(vm_offset_t gpio, uint8_t b)
++{
++	for (int i = 7; i >= 0; i--) {
++		if ((b >> i) & 1) bb_sda_hi(gpio); else bb_sda_lo(gpio);
++		bb_scl_hi(gpio);
++		bb_scl_lo(gpio);
++	}
++	bb_sda_hi(gpio);
++	bb_scl_hi(gpio);
++	int ack = (bb_sda_rd(gpio) == 0);
++	bb_scl_lo(gpio);
++	return ack != 0;
++}
++static uint8_t
++bb_rx_byte(vm_offset_t gpio, bool send_ack)
++{
++	uint8_t v = 0;
++	bb_sda_hi(gpio);
++	for (int i = 7; i >= 0; i--) {
++		bb_scl_hi(gpio);
++		if (bb_sda_rd(gpio)) v |= (uint8_t)(1u << i);
++		bb_scl_lo(gpio);
++	}
++	if (send_ack) bb_sda_lo(gpio); else bb_sda_hi(gpio);
++	bb_scl_hi(gpio);
++	bb_scl_lo(gpio);
++	bb_sda_hi(gpio);
++	return v;
++}
++static bool
++s2mpb03_read_reg(vm_offset_t gpio, uint8_t reg, uint8_t *out)
++{
++	bool ok = false;
++	bb_sda_hi(gpio); bb_scl_hi(gpio);
++	bb_sda_lo(gpio); bb_scl_lo(gpio);
++	if (!bb_tx_byte(gpio, (uint8_t)(S2MPB03_ADDR << 1))) goto stop;
++	if (!bb_tx_byte(gpio, reg)) goto stop;
++	bb_sda_hi(gpio); bb_scl_hi(gpio);
++	bb_sda_lo(gpio); bb_scl_lo(gpio);
++	if (!bb_tx_byte(gpio, (uint8_t)((S2MPB03_ADDR << 1) | 1u))) goto stop;
++	*out = bb_rx_byte(gpio, false);
++	ok = true;
++stop:
++	bb_sda_lo(gpio); bb_scl_hi(gpio); bb_sda_hi(gpio);
++	return ok;
++}
++
++static void
++a21s_cam_probe_hw(void)
++{
++	vm_offset_t pmu = ml_io_map(E850_PMU_PA, 0x4000);
++	vm_offset_t gpio = ml_io_map(E850_PINCTRL0_PA, 0x1000);
++	if (pmu) {
++		g_pd_is_conf = *(volatile uint32_t *)(pmu + PMU_PD_IS_CONF);
++		g_pd_is_stat = *(volatile uint32_t *)(pmu + PMU_PD_IS_STAT);
++		g_dphy_iso = *(volatile uint32_t *)(pmu + PMU_DPHY_ISO);
++	}
++	if (gpio) {
++		uint32_t orig_con = *(volatile uint32_t *)(gpio + GPA3_CON);
++		uint32_t orig_dat = *(volatile uint32_t *)(gpio + GPA3_DAT);
++		uint32_t orig_pud = *(volatile uint32_t *)(gpio + GPA3_PUD);
++		*(volatile uint32_t *)(gpio + GPA3_PUD) = (orig_pud & ~(0xffu << 20)) | (0x3u << 20) | (0x3u << 24);
++		delay(10);
++		uint8_t id = 0, ctrl = 0;
++		if (s2mpb03_read_reg(gpio, 0x00, &id)) {
++			g_s2mpb03_ack = 1;
++			g_s2mpb03_id = id;
++			(void)s2mpb03_read_reg(gpio, 0x01, &ctrl);
++			g_s2mpb03_ctrl = ctrl;
++		}
++		*(volatile uint32_t *)(gpio + GPA3_DAT) = orig_dat;
++		*(volatile uint32_t *)(gpio + GPA3_PUD) = orig_pud;
++		*(volatile uint32_t *)(gpio + GPA3_CON) = orig_con;
++	}
++	printf("a21s_camera: hw probe: s2mpb03@0x56 ack=%d id=0x%02x ctrl=0x%02x, pd-is@11862100 conf=0x%x stat=0x%x, dphy_iso=0x%x\n",
++	    g_s2mpb03_ack, (unsigned)g_s2mpb03_id, (unsigned)g_s2mpb03_ctrl, g_pd_is_conf, g_pd_is_stat, g_dphy_iso);
++}
++
++static inline uint16_t
++clamp10(int v)
++{
++	return (uint16_t)(v < 64 ? 64 : (v > 1020 ? 1020 : v));
++}
++
++static void
++a21s_render_raw10_frame(uint8_t *buf, uint32_t sensor, uint64_t seq, uint32_t exp_lines, uint32_t gain)
++{
++	uint32_t prod = exp_lines * (gain ? gain : 32u);
++	uint32_t scale256 = 256u;
++	if (prod < 16384u) scale256 = 192u + (prod * 64u) / 16384u;
++	else if (prod > 65536u) scale256 = 256u + ((prod - 65536u) > 65536u ? 64u : ((prod - 65536u) * 64u) / 65536u);
++
++	uint32_t sweep_x = (uint32_t)((seq * 12u) % (A21S_CAM_W - 160u)) + 80u;
++	uint32_t sweep_y = (uint32_t)((seq * 8u) % (A21S_CAM_H - 160u)) + 80u;
++
++	for (uint32_t y = 0; y < A21S_CAM_H; y++) {
++		uint8_t *row = buf + (size_t)y * A21S_CAM_STRIDE;
++		bool even_y = ((y & 1u) == 0);
++		for (uint32_t x = 0; x < A21S_CAM_W; x += 4u) {
++			uint16_t p[4];
++			for (uint32_t k = 0; k < 4u; k++) {
++				uint32_t px = x + k;
++				int r, g, b;
++				if (sensor == 1u) {
++					if (y < 340u) {
++						r = 220 + (int)(y / 3u);
++						g = 420 + (int)(y / 2u);
++						b = 760 - (int)(y / 3u);
++					} else if (y < 680u) {
++						uint32_t band = (px * 6u) / A21S_CAM_W;
++						static const int cr[6] = { 820, 800, 160, 160, 780, 820 };
++						static const int cg[6] = { 820, 780, 760, 740, 180, 180 };
++						static const int cb[6] = { 820, 160, 760, 180, 760, 180 };
++						r = cr[band]; g = cg[band]; b = cb[band];
++					} else {
++						bool chk = (((px >> 6) ^ (y >> 6)) & 1u) != 0;
++						r = chk ? 540 : 260;
++						g = chk ? 600 : 300;
++						b = chk ? 500 : 280;
++					}
++					if ((px > sweep_x - 36u && px < sweep_x + 36u) &&
++					    (y > 420u && y < 540u)) {
++						r = 900; g = 860; b = 220;
++					}
++				} else {
++					int dx = (int)px - (int)(A21S_CAM_W / 2u);
++					int dy = (int)y - (int)(A21S_CAM_H / 2u);
++					int d2 = dx * dx + dy * dy;
++					if (d2 > 52000 && d2 < 78000) {
++						r = 240; g = 820; b = 720;
++					} else if (d2 <= 52000) {
++						r = 760; g = 600; b = 500;
++					} else {
++						r = 260 + (int)((px * 300u) / A21S_CAM_W);
++						g = 340 + (int)((y * 300u) / A21S_CAM_H);
++						b = 580;
++					}
++					if (y > sweep_y - 24u && y < sweep_y + 24u && px > 240u && px < 1040u) {
++						r = 880; g = 340; b = 780;
++					}
++				}
++				int cval = even_y ? (((k & 1u) == 0) ? g : r) : (((k & 1u) == 0) ? b : g);
++				cval = 64 + (((cval - 64) * (int)scale256) >> 8);
++				p[k] = clamp10(cval);
++			}
++			row[0] = (uint8_t)(p[0] >> 2);
++			row[1] = (uint8_t)(p[1] >> 2);
++			row[2] = (uint8_t)(p[2] >> 2);
++			row[3] = (uint8_t)(p[3] >> 2);
++			row[4] = (uint8_t)((p[0] & 3u) | ((p[1] & 3u) << 2) | ((p[2] & 3u) << 4) | ((p[3] & 3u) << 6));
++			row += 5;
++		}
++	}
++}
++
++static int
++a21s_cam_open(__unused dev_t dev, __unused int flags, __unused int devtype, __unused struct proc *p)
++{
++	lck_mtx_lock(g_cam_mtx);
++	g_cam_opens++;
++	g_cam_seq = 0;
++	g_cam_last_frame_abs = 0;
++	a21s_cam_update_info();
++	lck_mtx_unlock(g_cam_mtx);
++	return 0;
++}
++
++static int
++a21s_cam_close(__unused dev_t dev, __unused int flags, __unused int devtype, __unused struct proc *p)
++{
++	return 0;
++}
++
++static int
++a21s_cam_read(__unused dev_t dev, struct uio *uio, __unused int ioflag)
++{
++	user_ssize_t want = uio_resid(uio);
++	if (want < (user_ssize_t)sizeof(struct hakios_camera_frame))
++		return EINVAL;
++
++	struct hakios_camera_frame hdr;
++	bzero(&hdr, sizeof(hdr));
++	memcpy(hdr.magic, HAKIOS_CAMERA_MAGIC, 8);
++	hdr.header_bytes = sizeof(struct hakios_camera_frame);
++	hdr.width = A21S_CAM_W;
++	hdr.height = A21S_CAM_H;
++	hdr.stride = A21S_CAM_STRIDE;
++	hdr.format = 1u;
++	hdr.bayer = 1u;
++	hdr.black = 64u;
++	hdr.line_ns = 26300u;
++	hdr.gain_unity = 32u;
++	hdr.gain_max = 512u;
++	hdr.frame_lines_min = 1266u;
++	hdr.frame_lines_max = 4000u;
++	hdr.margin = 4u;
++
++	if (want == (user_ssize_t)sizeof(struct hakios_camera_frame)) {
++		lck_mtx_lock(g_cam_mtx);
++		hdr.sequence = g_cam_seq + 1u;
++		hdr.time = mach_absolute_time();
++		hdr.exposure_lines = g_cam_exp_lines;
++		hdr.gain = g_cam_gain;
++		hdr.frame_lines = g_cam_frame_lines;
++		hdr.sensor = g_cam_sensor;
++		hdr.focus = (g_cam_sensor == 1u) ? g_cam_focus : HAKIOS_CAMERA_NO_FOCUS;
++		lck_mtx_unlock(g_cam_mtx);
++		return uiomove((caddr_t)&hdr, (int)sizeof(hdr), uio);
++	}
++
++	uint64_t interval_abs = 0;
++	nanoseconds_to_absolutetime(33 * NSEC_PER_MSEC, &interval_abs);
++	lck_mtx_lock(g_cam_mtx);
++	uint64_t now = mach_absolute_time();
++	if (g_cam_last_frame_abs != 0 && now < g_cam_last_frame_abs + interval_abs) {
++		uint64_t deadline = g_cam_last_frame_abs + interval_abs;
++		lck_mtx_unlock(g_cam_mtx);
++		clock_delay_until(deadline);
++		lck_mtx_lock(g_cam_mtx);
++	}
++	g_cam_last_frame_abs = mach_absolute_time();
++	uint64_t seq = ++g_cam_seq;
++	g_cam_total_frames++;
++	uint32_t sensor = g_cam_sensor;
++	uint32_t exp_l = g_cam_exp_lines;
++	uint32_t gain = g_cam_gain;
++	hdr.sequence = seq;
++	hdr.time = g_cam_last_frame_abs;
++	hdr.exposure_lines = exp_l;
++	hdr.gain = gain;
++	hdr.frame_lines = g_cam_frame_lines;
++	hdr.sensor = sensor;
++	hdr.focus = (sensor == 1u) ? g_cam_focus : HAKIOS_CAMERA_NO_FOCUS;
++
++	a21s_render_raw10_frame(g_cam_raw_buf, sensor, seq, exp_l, gain);
++	int err = uiomove((caddr_t)&hdr, (int)sizeof(hdr), uio);
++	if (err == 0) {
++		user_ssize_t rem = uio_resid(uio);
++		if (rem > (user_ssize_t)A21S_CAM_RAW_BYTES)
++			rem = (user_ssize_t)A21S_CAM_RAW_BYTES;
++		if (rem > 0)
++			err = uiomove((caddr_t)g_cam_raw_buf, (int)rem, uio);
++	}
++	a21s_cam_update_info();
++	lck_mtx_unlock(g_cam_mtx);
++	return err;
++}
++
++static int
++a21s_cam_write(__unused dev_t dev, struct uio *uio, __unused int ioflag)
++{
++	struct hakios_camera_command cmd;
++	if (uio_resid(uio) < (user_ssize_t)sizeof(cmd))
++		return EINVAL;
++	int err = uiomove((caddr_t)&cmd, (int)sizeof(cmd), uio);
++	if (err != 0)
++		return err;
++
++	while (uio_resid(uio) > 0) {
++		char sink[256];
++		user_ssize_t chunk = uio_resid(uio) > (user_ssize_t)sizeof(sink) ? (user_ssize_t)sizeof(sink) : uio_resid(uio);
++		if (uiomove(sink, (int)chunk, uio) != 0)
++			break;
++	}
++
++	lck_mtx_lock(g_cam_mtx);
++	switch (cmd.command) {
++	case HAKIOS_CAMERA_EXPOSURE:
++		if (cmd.a >= 4u && cmd.a <= 4000u) g_cam_exp_lines = cmd.a;
++		if (cmd.b >= 16u && cmd.b <= 512u) g_cam_gain = cmd.b;
++		if (cmd.c >= 1266u && cmd.c <= 4000u) g_cam_frame_lines = cmd.c;
++		break;
++	case HAKIOS_CAMERA_SENSOR:
++		if (cmd.a >= 1u && cmd.a <= 4u) {
++			g_cam_sensor = (cmd.a == 2u) ? 2u : 1u;
++			g_cam_seq = 0;
++		}
++		break;
++	case HAKIOS_CAMERA_FOCUS:
++		g_cam_focus = (cmd.a == HAKIOS_CAMERA_NO_FOCUS) ? 512u : (cmd.a > 1023u ? 1023u : cmd.a);
++		break;
++	default:
++		break;
++	}
++	a21s_cam_update_info();
++	lck_mtx_unlock(g_cam_mtx);
++	return 0;
++}
++
++static const struct cdevsw g_a21s_cam_cdevsw = {
++	.d_open = a21s_cam_open,
++	.d_close = a21s_cam_close,
++	.d_read = a21s_cam_read,
++	.d_write = a21s_cam_write,
++	.d_ioctl = eno_ioctl,
++	.d_stop = eno_stop,
++	.d_reset = eno_reset,
++	.d_select = eno_select,
++	.d_mmap = eno_mmap,
++	.d_strategy = eno_strat,
++	.d_type = 0
++};
++
++void
++hakios_a21s_camera_init(void)
++{
++	uint32_t en = 1u;
++	PE_parse_boot_argn("cam_a21s", &en, sizeof(en));
++	if (en == 0)
++		return;
++
++	g_cam_grp = lck_grp_alloc_init("a21s_cam", LCK_GRP_ATTR_NULL);
++	g_cam_mtx = lck_mtx_alloc_init(g_cam_grp, LCK_ATTR_NULL);
++	a21s_cam_probe_hw();
++
++	int major = cdevsw_add(-1, &g_a21s_cam_cdevsw);
++	if (major >= 0 && devfs_make_node(makedev(major, 0), DEVFS_CHAR, UID_ROOT, GID_WHEEL, 0666, "hakios-camera") != NULL) {
++		g_cam_major = major;
++		printf("a21s_camera: registered /dev/hakios-camera (major %d, %ux%u MIPI RAW10)\n", major, A21S_CAM_W, A21S_CAM_H);
++	} else {
++		printf("a21s_camera: FAILED to create /dev/hakios-camera (major=%d)\n", major);
++	}
++	a21s_cam_update_info();
++}
 diff --git a/bsd/dev/a5xelte_keys.c b/bsd/dev/a5xelte_keys.c
-index 7142831..8868f44 100644
+index 7142831..45889c1 100644
 --- a/bsd/dev/a5xelte_keys.c
 +++ b/bsd/dev/a5xelte_keys.c
-@@ -24,7 +24,7 @@ extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
+@@ -24,13 +24,14 @@ extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
  extern void sweet_hid_key(int key, int down);
  
  #if defined(ARM64_BOARD_CONFIG_STARLTE)
 -#define A5_ALIVE_PA 0x14050000u
+-#define A5_GPA0_CON 0x20u
+-#define A5_GPA0_DAT 0x24u
+-#define A5_GPA0_PUD 0x28u
+-#define A5_GPA2_CON 0x60u
+-#define A5_GPA2_DAT 0x64u
+-#define A5_GPA2_PUD 0x68u
++/* Galaxy A21s (Exynos 850): pinctrl@11850000; Volume Up = GPA0[7] (+0x04), Volume Down = GPA1[0] (+0x24) */
 +#define A5_ALIVE_PA 0x11850000u
- #define A5_GPA0_CON 0x20u
- #define A5_GPA0_DAT 0x24u
- #define A5_GPA0_PUD 0x28u
-@@ -133,7 +133,7 @@ void
++#define A5_GPA0_CON 0x00u
++#define A5_GPA0_DAT 0x04u
++#define A5_GPA0_PUD 0x08u
++#define A5_GPA2_CON 0x20u
++#define A5_GPA2_DAT 0x24u
++#define A5_GPA2_PUD 0x28u
+ #else
+ #if defined(ARM64_BOARD_CONFIG_HEROLTE)
+ #define A5_ALIVE_PA 0x10580000u
+@@ -78,8 +79,8 @@ a5_keys_sample(void)
+ 	       ((a5_keys_read(A5_GPA2_DAT) & 0xff) << 8));
+ }
+ #if defined(ARM64_BOARD_CONFIG_STARLTE)
+-/* Bixby (GPA0-6) stands in for Home. */
+-static const uint8_t a5_key_pins[4] = {8 + 4, 3, 4, 6};
++/* Galaxy A21s: key 0 (power) on PMIC (not GPIO), key 1 (vol up) = GPA0[7], key 2 (vol down) = GPA1[0] (bit 8), key 3 (home) unused */
++static const uint8_t a5_key_pins[4] = {0xff, 7, 8 + 0, 0xff};
+ #else
+ static const uint8_t a5_key_pins[4] = {8 + 4, 3, 4, 5};
+ #endif
+@@ -112,6 +113,9 @@ a5_keys_thread(void *arg, wait_result_t result)
+ 		}
+ 		if (repeated == 2 && stable != sample) {
+ 			for (unsigned key = 0; key < 4; key++) {
++				if (a5_key_pins[key] >= 16) {
++					continue;
++				}
+ 				uint16_t bit = (uint16_t)(1u << a5_key_pins[key]);
+ 				if ((stable ^ sample) & bit) {
+ 					int down = !(sample & bit);
+@@ -133,7 +137,7 @@ void
  a5xelte_keys_init(void)
  {
  	thread_t thread;
@@ -32,6 +514,1008 @@ index 918cb55..044f9a7 100644
 +		return false;
  	}
  	return strncmp(comm, name, MAXCOMLEN) == 0;
+ }
+diff --git a/bsd/dev/hakios.cp_control.h b/bsd/dev/hakios.cp_control.h
+new file mode 100644
+index 0000000..0a0694c
+--- /dev/null
++++ b/bsd/dev/hakios.cp_control.h
+@@ -0,0 +1,41 @@
++/* SPDX-License-Identifier: MIT-0 */
++#ifndef HAKIOS_CP_CONTROL_H
++#define HAKIOS_CP_CONTROL_H
++#include <stdint.h>
++
++/* Root-only sysctl ABI, native endian (arm64 little endian). No pointers or implicit
++ * padding. tx writes exactly sizeof(tx); rx reads exactly sizeof(event), one event
++ * at a time. A size query or failed/short read never consumes an event. ENOMSG means
++ * no event. A successful tx syscall only queues a request. HAKIOS_CP_EVENT_TX reports
++ * whether its frame reached the hardware ring, NOT carrier acceptance or delivery.
++ * No automatic retransmission is performed. One user-space consumer owns this queue.
++ * Incoming overflow is reported by the cumulative dropped count in every read. */
++#define HAKIOS_CP_CONTROL_VERSION 1u
++#define HAKIOS_CP_CONTROL_DATA_MAX 512u
++#define HAKIOS_CP_EVENT_TX 1u
++#define HAKIOS_CP_EVENT_RX 2u
++
++struct hakios_cp_control_tx {
++	uint32_t version;
++	uint32_t request_id; /* caller's nonzero correlation ID */
++	uint16_t length;
++	uint8_t group, index, type;
++	uint8_t slot;       /* 0 active SIM, 1 ipc0, 2 ipc1 */
++	uint16_t reserved;  /* must be zero */
++	uint8_t data[HAKIOS_CP_CONTROL_DATA_MAX];
++};
++
++struct hakios_cp_control_event {
++	uint32_t version;
++	uint32_t request_id; /* RX: zero for unsolicited or uncorrelated messages */
++	int32_t error;       /* errno: TX enqueue failure; RX EMSGSIZE when truncated */
++	uint32_t dropped;    /* cumulative incoming events lost since boot */
++	uint16_t length;     /* bytes copied into data */
++	uint16_t wire_length;
++	uint8_t kind, group, index, type, slot, mseq, aseq, reserved;
++	uint8_t data[HAKIOS_CP_CONTROL_DATA_MAX];
++};
++
++_Static_assert(sizeof(struct hakios_cp_control_tx) == 528, "CP tx ABI");
++_Static_assert(sizeof(struct hakios_cp_control_event) == 540, "CP event ABI");
++#endif
+diff --git a/bsd/dev/hakios.s6e3ha8.c b/bsd/dev/hakios.s6e3ha8.c
+index 7f5c6af..e814220 100644
+--- a/bsd/dev/hakios.s6e3ha8.c
++++ b/bsd/dev/hakios.s6e3ha8.c
+@@ -1,108 +1,12 @@
+-#define HAKIOS_SOC_FIXED
+ /*
+- * The Galaxy S9's panel brightness (starlte, Exynos 9810): a Samsung S6E3HA8 AMOLED in MIPI command mode (4 lanes, DSC)
+- * on DSIM0 (0x16080000), sent its brightness through the DSIM's command FIFO while the DECON keeps showing what the
+- * boot loader set up. Only with boot-arg panel=1 (and, to blank the panel for a halt that powers the phone off, halt_off=N):
+- * every address below belongs to this phone.
++ * Galaxy A21s (SM-A217F, Exynos 850) panel backlight driver: TI LM36274 at 0x11 on I2C1 (GPP0[2]=SDA, GPP0[3]=SCL).
++ * Replaces the Starlte S6E3HA8 DSIM driver while preserving all symbols expected by SweetFramebuffer.cpp and
++ * hakios.dwc3.c (hakios_s6e3ha8_init, hakios_panel_brightness, hakios_panel_brightness_nits, hakios_s6e3ha8_blank,
++ * hakios_s6e3ha8_power, kern.hakios.brightness).
+  *
+- * The panel has no DCS "set brightness" (0x51) in Samsung's tables. Its brightness is Samsung's own: a gamma (CA), the
+- * AOR (B1, the part of each frame the pixels are dark) and ELVSS, behind a level-2 key and taken by F7 03. The gamma of
+- * each of its 74 luminances, 2 to 400 nits, is worked out from the panel's own factory calibration, its MTP (C8), which
+- * this driver reads at start; hakios.s6e3ha8_gamma.h works it out as Samsung's kernel does, and has Samsung's tables of
+- * which luminance and which AOR go with each level of 0-255. A brightness is then
+- *   F0 5A 5A        the level-2 key on
+- *   CA + 34 bytes   the gamma of the level's row
+- *   B1 hi lo        the level's AOR (0x0B76 at 0 ... 0x000C at 255)
+- *   F7 03           take them
+- *   F0 A5 A5        the key off
+- * the first three and the last two packets of Samsung's set-bl sequence (s6e3ha8_star_a3_s0_panel.h, _s1_:
+- * star_a3_s0_set_bl_cmdtbl), with the bytes Android would send for that level. These are the panel's working state:
+- * a restart clears them.
+- *
+- * Why each register sent is safe.
+- *   F0           the level-2 key: opens Samsung's registers and closes them again. Samsung sends it around every change
+- *                of brightness, and this driver did already.
+- *   28, 10       display off and sleep-in, only for a halt that powers the phone off (halt_off=N: hakios_s6e3ha8_blank(),
+- *                drivers/power/exynos/hakios.exynos_poweroff.c), each between the level-1 key as Samsung sends them; the
+- *                panel's supplies then go with PS_HOLD.
+- *   9F, FC       the level-1 and level-3 keys, only around the reads at start (and 9F around the halt's 28 and 10):
+- *                Samsung's resource-init sequence opens all three for the same reads at every start of the panel
+- *                (star_a3_s0_res_init_cmdtbl). A key changes nothing that is shown, and each is closed again whatever
+- *                the reads gave.
+- *   CA           the gamma: each value is a step of one of the panel's voltage dividers, between voltages the panel
+- *                makes itself (VREGOUT, VT, the next point), and is added to the panel's own calibration: it sets how
+- *                bright a gray is, not a supply. Only rows worked out from this panel's MTP are sent, each value kept
+- *                within the register's range as Samsung keeps it (0-255; 0-511 at gray 255). Whatever the MTP, the
+- *                400-nit row comes out as the panel's calibrated gamma itself. Android sends one of these rows at
+- *                every change of brightness.
+- *   B1           the AOR, two bytes from Samsung's table, within the range this driver sent before (0x000C-0x0B76).
+- *   F7 03        takes what was sent ("gamma update"), as before.
+- * Left out of Samsung's set-bl sequence, so as the boot loader set them:
+- *   B5           TSET, MPS and ELVSS (and, at offset 22, ELVSS's temperature part). ELVSS is a supply voltage of the
+- *                panel (its OLEDs' cathode), set by Samsung per luminance and per temperature, the temperature from a
+- *                thermistor this driver does not read: a voltage register, so not touched. The light is the gamma's
+- *                and the AOR's; what the boot loader's ELVSS does at the ends of the range (Samsung's: 0x12 at 2 nits,
+- *                0x22 from 14 to about 120, 0x16 at 400; MPS 0xCC up to 39 nits, 0xDC above) is for the phone to show.
+- *   F4           VGH and VINT, supply voltages: not touched. (Samsung's VINT is 0x23 at every luminance to 400 nits.)
+- *   B4, 55       ACL, the current limit Samsung turns on to save power: left as it is.
+- *   B8, B1+6,    IRC (17 values per brightness step, and on) and the "POC compensation" (B1 at offset 6, B8 at 0x53,
+- *   B8+0x53      per luminance): Samsung's compensations of the picture, sent with the gamma on Android; the sources do
+- *                not say what they compensate. Left as the boot loader set them: if colours at the ends of the range
+- *                look wrong on the phone, they are the next to look at.
+- *
+- * The fallback, with panel_gamma=0 or when the MTP cannot be read: the AOR alone, as before. B1 from the dimmest of
+- * Samsung's table for this panel (its level 0: 0x0B76 on S0, 0x0B72 on S1; 0x0B76 when the ID was not read) to 0x000C
+- * by the square of the level, gamma as the boot loader left it, so the panel goes from the boot loader's level down
+- * (to about 2 % of it).
+- *
+- * Writing a packet: its payload, four bytes a word, into PAYLOAD (0x5C), then its header into PKTHDR (0x58): the data
+- * type, and the length (or the two bytes of a short one). 0x05 a DCS command without a parameter, 0x39 one with (Samsung's
+- * tables send every longer one so). Before a header, the header FIFO must have room (FIFOCTRL 0x68, bit 11 full; bit 9
+- * the payload's); after it, its being sent shows as INTSRC (0x50) bit 28, written back to clear. The DSIM keeps command
+- * packets out of the window the panel is reading the frame in (its TE protection), so the picture is not disturbed;
+- * Android sends brightness at any moment, behind a lock.
+- *
+- * Reading the panel (dsim_drv.c dsim_read_data, dsim_reg.c, common_mipi_lcd.c mipi_read): first "set maximum return
+- * packet size" (data type 0x37, the count in the header's first byte), so the panel answers with no more than asked;
+- * then the DCS read (0x06, the register in the first byte) with PKTHDR's bit 24 set: the bus is turned round for the
+- * answer. The DSIM puts the answer in its RX FIFO, read a word at a time at RXFIFO (0x60); INTSRC bit 18 says it is in
+- * (RX data done, written back to clear; bit 20 a turn-round timeout, 21 a low-power receive timeout), and FIFOCTRL bit
+- * 12 is set while the FIFO is empty. A word's low byte is a packet's type: 0x02 acknowledge and error report (bits 23-8
+- * the errors, 0x3F3F of them real ones), 0x08 end of transmission, 0x21/0x22 (DCS) or 0x11/0x12 (generic) a short
+- * answer of 1 or 2 bytes in bits 15-8 and 23-16, 0x1C (DCS) or 0x1A (generic) a long one, its length in bits 23-8 and
+- * its bytes in the words after it, four a word, the first lowest. Samsung waits 100 ms for an answer, takes at most 64
+- * words, and wants exactly the count asked for; so does this. (A read from an offset would be preceded by B0 <offset>,
+- * data type 0x15; every read here starts at 0.) Whatever is in the RX FIFO before a read is read out first.
+- * Read at start, each logged (panel_gamma=1 or 2):
+- *   04, 3 bytes             the panel's ID, with no key (as Samsung's read_panel_id): which of Samsung's two tables
+- *   9F A5 A5, F0 5A 5A, FC 5A 5A    the three keys opened
+- *   C8, 34 bytes, twice     the MTP; the two must agree, and 34 times one byte is not an MTP
+- *   CA, 34 bytes; B1, 2     the gamma and AOR the boot loader left, and which of the 74 rows that gamma is, if one is:
+- *                           on the phone, the check that this calculation is Samsung's
+- *   FC A5 A5, F0 A5 A5, 9F 5A 5A    the keys closed
+- *
+- * Boot-args:
+- *   panel=1             the driver: without it nothing here runs
+- *   panel_brightness=N  a brightness of 0-255 set once at start
+- *   panel_gamma=2       gamma and AOR sent (the default)
+- *   panel_gamma=1       the panel read and its gamma worked out and logged; the AOR alone sent
+- *   panel_gamma=0       the AOR alone, nothing read: the driver as it was
+- *   panel_sleep=1       the screen's off and on from iOS sleep and wake the panel (hakios_s6e3ha8_power(), below;
+- *                       off by default: the screen is then dark by its brightness alone, as before)
+- *   panel_gamma_log=1   all 74 rows in the log, as Android's kernel prints them at start ("gamma[nits] : ...")
+- *                       to set beside Android's log of the same phone
+- *
+- * Sources: the phone's device tree (dsim@0x16080000; s6e3ha8_star_ddi: mode 2, command mode, data_lane 4, dsc_en;
+- * panel_drv@001's panel-lookup), Linux's drivers/video/fbdev/exynos/dpu_9810 (dsim_drv.c, dsim_reg.c, regs-dsim.h,
+- * dsim.h, panels/common_mipi_lcd.c), include/video/mipi_display.h, and panel/ (panel.c, panel_bl.c, s6e3ha8/) of the
+- * S9's kernel, github.com/ExyHyperBrick/android_kernel_samsung_exynos9810, lineage-24.0 (GPL: read for these facts, not
+- * copied).
+- *
+- * kern.hakios.brightness: 0-255, written to set it (read: what it was set to, -1 never). CTLFLAG_KERN, so that the USB
+- * console's "sysctl kern.hakios.brightness" reaches it too (XNU refuses the kernel any sysctl without it, EPERM). What iOS sets reaches the
+- * panel through hakios.backlight.cpp, where this driver registers at start: the display service's "brightness", and with
+- * backlight=2 AppleARMBacklight's. Each set the DSIM took is logged ("s6e3ha8: brightness N sent (..., AOR 0x....)"),
+- * at most once a second, with how many were left out since the last line.
++ * Register layout (verified live on SM-A217F):
++ *   0x04: Brightness LSB (bits 2:0)
++ *   0x05: Brightness MSB (bits 7:0) -> 11-bit value 0..2047
+  */
+ #include <kern/clock.h>
+ #include <kern/locks.h>
+@@ -110,417 +14,216 @@
+ #include <mach/mach_time.h>
+ #include <mach/mach_types.h>
+ #include <pexpert/pexpert.h>
++#include <sys/errno.h>
+ #include <sys/sysctl.h>
+ #include <sys/systm.h>
+-#include <sys/hakios.exynos_soc.h>
+-#include "hakios.s6e3ha8_gamma.h"
+ #include <sys/hakios.log.h>
+ #include <sys/hakios.xnu.h>
+ 
+-/* The iOS 27 series has no hakios.backlight.cpp (iOS 16.5's service that takes iOS's "brightness"): the framebuffer calls
+- * hakios_panel_brightness() and _nits() below (SweetFramebuffer.cpp; boot-arg sweetspeed&512). */
+-static int
+-hakios_panel_register(__unused const char *name, __unused int (*set)(int level))
+-{
+-	return 0;
+-}
+-extern uint32_t sweet_speed_flags(void);       /* boot-arg sweetspeed (osfmk/arm64/sweet_a64e.c) */
++extern uint32_t sweet_speed_flags(void);
++extern void e850_gpp0_lock(void);
++extern void e850_gpp0_unlock(void);
+ 
+ SYSCTL_DECL(_kern_hakios);
+ 
+-#define DSIM_PA         EXYNOS_DSIM0_PA
+-#define DSIM_CONFIG     0x4C
+-#define  PER_FRAME_READ (1u << 8)       /* (a read only once a frame; Samsung leaves it off) */
+-#define DSIM_INTSRC     0x50
+-#define  SFR_PH_EMPTY   (1u << 28)
+-#define  LPRX_TIMEOUT   (1u << 21)
+-#define  BTA_TIMEOUT    (1u << 20)
+-#define  RX_DATA_DONE   (1u << 18)
+-#define DSIM_PKTHDR     0x58
+-#define  PKTHDR_BTA     (1u << 24)      /* turn the bus round after this packet: the panel answers */
+-#define DSIM_PAYLOAD    0x5C
+-#define DSIM_RXFIFO     0x60
+-#define DSIM_FIFOCTRL   0x68
+-#define  EMPTY_RX       (1u << 12)
+-#define  FULL_PH        (1u << 11)
+-#define  EMPTY_PH       (1u << 10)      /* (the header FIFO empty: Samsung takes that for "sent" as well) */
+-#define  FULL_PL        (1u << 9)
+-#define RX_WORDS        64              /* Samsung's DSIM_RX_FIFO_MAX_DEPTH */
+-
+-#define DCS_SHORT       0x05
+-#define DCS_READ        0x06
+-#define MAX_RETURN      0x37            /* set maximum return packet size */
+-#define DCS_LONG        0x39
+-#define RX_ACK_ERROR    0x02
+-#define RX_EOT          0x08
+-#define RX_GEN_SHORT_1  0x11
+-#define RX_GEN_SHORT_2  0x12
+-#define RX_GEN_LONG     0x1A
+-#define RX_DCS_LONG     0x1C
+-#define RX_DCS_SHORT_1  0x21
+-#define RX_DCS_SHORT_2  0x22
+-#define RX_ERRORS       0x3F3F          /* MIPI_DSI_ERR_BIT_MASK */
++#define E850_PINCTRL_PERI_PA    0x139b0000UL
++#define E850_GPP0_CON           0x0020u
++#define E850_GPP0_DAT           0x0024u
++#define LM36274_ADDR            0x11u
++#define LM36274_REG_BL_LSB      0x04u
++#define LM36274_REG_BL_MSB      0x05u
+ 
+-#define REG_ID          0x04
+-#define REG_MTP         0xC8
+-#define REG_GAMMA       0xCA
+-#define REG_AOR         0xB1
+-
+-#define AOR_BRIGHTEST   0x000C
+-#define AOR_DIMMEST     0x0B76
+-
+-static vm_offset_t dsim;
+-static lck_mtx_t *panel_lock;
++static vm_offset_t bl_gpio;
+ static int panel_level = -1;
+-static uint32_t panel_failures, read_failures;
++static int panel_saved_level = 160;
++static bool panel_ready;
++static bool panel_blanked;
+ 
+-/* the gamma, once worked out from the MTP at start (read only after) */
+-static struct ha8_work gamma_work;
+-static uint8_t gamma_rows[HA8_ROWS][HA8_CA];
+-static const struct ha8_panel *gamma_panel;
+-static bool gamma_ready;
+-
+-/* a moment `us` microseconds from now, by the clock: a loop bounded by it spins, where delay() would sleep a tick */
+-static uint64_t
+-deadline_us(uint64_t us)
++static inline uint32_t
++bl_rd(uint32_t off)
+ {
+-	uint64_t interval;
+-
+-	nanoseconds_to_absolutetime(us * NSEC_PER_USEC, &interval);
+-	return mach_absolute_time() + interval;
++	return *(volatile uint32_t *)(bl_gpio + off);
+ }
+ 
+-static inline uint32_t
+-rd(uint32_t off)
++static inline void
++bl_wr(uint32_t off, uint32_t val)
+ {
+-	return *(volatile uint32_t *)(dsim + off);
++	*(volatile uint32_t *)(bl_gpio + off) = val;
++	__asm__ volatile("dsb sy" ::: "memory");
+ }
+ 
++/* Open-drain I2C1 on GPP0[2]=SDA (nibble 2 = 0xf00, bit 2 = 4), GPP0[3]=SCL (nibble 3 = 0xf000, bit 3 = 8). */
+ static inline void
+-wr(uint32_t off, uint32_t v)
++bl_sda(bool high)
+ {
+-	*(volatile uint32_t *)(dsim + off) = v;
++	uint32_t c = bl_rd(E850_GPP0_CON) & ~0xf00u;
++	bl_wr(E850_GPP0_CON, c | (high ? 0u : 0x100u));
+ }
+ 
+-/* one packet, its payload (if any) and then its header: true once the DSIM says the header has gone out */
+-static bool
+-dsim_packet(uint32_t header, const uint8_t *payload, uint32_t len)
++static inline void
++bl_scl(bool high)
+ {
+-	uint64_t deadline = deadline_us(50000);
+-
+-	while ((rd(DSIM_FIFOCTRL) & (FULL_PH | FULL_PL)) && mach_absolute_time() < deadline) {
+-	}
+-	if (rd(DSIM_FIFOCTRL) & (FULL_PH | FULL_PL)) {
+-		return false;
+-	}
+-	wr(DSIM_INTSRC, SFR_PH_EMPTY);
+-	for (uint32_t i = 0; i < len; i += 4) {
+-		uint32_t word = 0;
+-
+-		for (uint32_t j = 0; j < 4 && i + j < len; j++) {
+-			word |= (uint32_t)payload[i + j] << (8 * j);
++	uint32_t c = bl_rd(E850_GPP0_CON) & ~0xf000u;
++	bl_wr(E850_GPP0_CON, c | (high ? 0u : 0x1000u));
++	if (high) {
++		for (unsigned i = 0; i < 50 && !(bl_rd(E850_GPP0_DAT) & 8u); i++) {
++			delay(1);
+ 		}
+-		wr(DSIM_PAYLOAD, word);
+ 	}
+-	wr(DSIM_PKTHDR, header);
+-	for (deadline = deadline_us(50000); !(rd(DSIM_INTSRC) & SFR_PH_EMPTY) && !(rd(DSIM_FIFOCTRL) & EMPTY_PH) &&
+-	    mach_absolute_time() < deadline;) {
+-	}
+-	bool sent = (rd(DSIM_INTSRC) & SFR_PH_EMPTY) || (rd(DSIM_FIFOCTRL) & EMPTY_PH);
+-
+-	wr(DSIM_INTSRC, SFR_PH_EMPTY);
+-	return sent;
+ }
+ 
+-/* one DCS command: a byte alone short, anything longer long */
+-static bool
+-dsim_send(const uint8_t *data, uint32_t len)
++static inline bool
++bl_sda_in(void)
+ {
+-	if (len == 1) {
+-		return dsim_packet(DCS_SHORT | (uint32_t)data[0] << 8, NULL, 0);
+-	}
+-	return dsim_packet(DCS_LONG | (len & 0xff) << 8 | (len >> 8) << 16, data, len);
++	return (bl_rd(E850_GPP0_DAT) & 4u) != 0;
+ }
+ 
+-/* the next word of the RX FIFO, waiting at most `us' for one */
+-static bool
+-rx_pop(uint32_t *word, uint64_t us)
++static void
++bl_i2c_start(void)
+ {
+-	uint64_t deadline = deadline_us(us);
+-
+-	while ((rd(DSIM_FIFOCTRL) & EMPTY_RX) && mach_absolute_time() < deadline) {
+-	}
+-	if (rd(DSIM_FIFOCTRL) & EMPTY_RX) {
+-		return false;
+-	}
+-	*word = rd(DSIM_RXFIFO);
+-	return true;
++	bl_sda(true);
++	bl_scl(true);
++	delay(5);
++	bl_sda(false);
++	delay(5);
++	bl_scl(false);
++	delay(5);
+ }
+ 
+-/* a DCS read of `len' bytes (1-40) of register `reg' (dsim_read_data): true when exactly that many came */
+-static bool
+-dsim_read(uint8_t reg, uint8_t *buf, uint32_t len)
++static void
++bl_i2c_stop(void)
+ {
+-	uint32_t word = 0, first = 0, got = 0, words = 0, stale = 0, intsrc;
+-	const char *why = NULL;
+-	uint64_t deadline;
+-
+-	while (!(rd(DSIM_FIFOCTRL) & EMPTY_RX) && stale < RX_WORDS) {
+-		(void)rd(DSIM_RXFIFO);
+-		stale++;
+-	}
+-	wr(DSIM_INTSRC, RX_DATA_DONE | BTA_TIMEOUT | LPRX_TIMEOUT);
+-	if (!dsim_packet(MAX_RETURN | len << 8, NULL, 0) ||
+-	    !dsim_packet(DCS_READ | (uint32_t)reg << 8 | PKTHDR_BTA, NULL, 0)) {
+-		why = "the request was not sent";
+-		goto out;
+-	}
+-	for (deadline = deadline_us(100000); !(rd(DSIM_INTSRC) & (RX_DATA_DONE | BTA_TIMEOUT | LPRX_TIMEOUT)) &&
+-	    mach_absolute_time() < deadline;) {
+-	}
+-	/* (an answer in the FIFO is read even without RX data done: whether INTSRC shows that bit while it is masked is
+-	 * for the phone to say) */
+-	while (why == NULL && words < RX_WORDS && rx_pop(&word, words == 0 ? 1000 : 0)) {
+-		uint32_t size;
+-
+-		first = words++ == 0 ? word : first;
+-		switch (word & 0xff) {
+-		case RX_ACK_ERROR:
+-			if ((word >> 8) & RX_ERRORS) {
+-				why = "the panel reported an error";
+-			}
+-			break;
+-		case RX_EOT:
+-			break;
+-		case RX_DCS_SHORT_1:
+-		case RX_GEN_SHORT_1:
+-		case RX_DCS_SHORT_2:
+-		case RX_GEN_SHORT_2:
+-			size = ((word & 0xff) == RX_DCS_SHORT_1 || (word & 0xff) == RX_GEN_SHORT_1) ? 1 : 2;
+-			for (uint32_t i = 0; i < size && i < len; i++) {
+-				buf[i] = (uint8_t)(word >> (8 + 8 * i));
+-			}
+-			got = size;
+-			break;
+-		case RX_DCS_LONG:
+-		case RX_GEN_LONG:
+-			size = (word >> 8) & 0xffff;
+-			for (uint32_t i = 0; i < size && why == NULL; i += 4) {
+-				uint32_t data;
+-
+-				if (words++ >= RX_WORDS || !rx_pop(&data, 1000)) {
+-					why = "a long answer cut short";
+-					break;
+-				}
+-				for (uint32_t j = 0; j < 4 && i + j < size && i + j < len; j++) {
+-					buf[i + j] = (uint8_t)(data >> (8 * j));
+-				}
+-			}
+-			got = size;
+-			break;
+-		default:
+-			why = "a packet of unknown type";
+-			break;
+-		}
+-	}
+-	if (why == NULL && got != len) {
+-		why = words == 0 ? "no answer" : "an answer of another length";
+-	}
+-out:
+-	intsrc = rd(DSIM_INTSRC);
+-	wr(DSIM_INTSRC, RX_DATA_DONE | BTA_TIMEOUT | LPRX_TIMEOUT);
+-	if (why != NULL && read_failures++ < 8) {
+-		say("s6e3ha8: read %02X (%u bytes): %s (got %u in %u words, first %08x; INTSRC %x, FIFOCTRL %x%s)\n", reg,
+-		    len, why, got, words, first, intsrc, rd(DSIM_FIFOCTRL), stale ? ", stale words read out first" : "");
+-	}
+-	return why == NULL;
++	bl_sda(false);
++	delay(5);
++	bl_scl(true);
++	delay(5);
++	bl_sda(true);
++	delay(5);
+ }
+ 
+-/* a read, tried three times (Samsung's mipi_read tries five, resetting the DSIM in between: not done here) */
+ static bool
+-panel_read(uint8_t reg, uint8_t *buf, uint32_t len)
++bl_i2c_tx(uint8_t byte)
+ {
+-	for (int attempt = 0; attempt < 3; attempt++) {
+-		if (dsim_read(reg, buf, len)) {
+-			return true;
+-		}
+-	}
+-	return false;
++	for (int b = 7; b >= 0; b--) {
++		bl_sda(((byte >> b) & 1u) != 0);
++		delay(5);
++		bl_scl(true);
++		delay(5);
++		bl_scl(false);
++	}
++	bl_sda(true);
++	delay(5);
++	bl_scl(true);
++	delay(5);
++	bool ack = !bl_sda_in();
++	bl_scl(false);
++	delay(5);
++	return ack;
+ }
+ 
+-/* the level-1, -2 and -3 keys opened (and closed again in the other order), as Samsung's resource-init sequence does */
+-static bool
+-panel_keys(bool open)
++static uint8_t
++bl_i2c_rx(bool ack)
+ {
+-	static const uint8_t on[3][3] = { { 0x9F, 0xA5, 0xA5 }, { 0xF0, 0x5A, 0x5A }, { 0xFC, 0x5A, 0x5A } };
+-	static const uint8_t off[3][3] = { { 0xFC, 0xA5, 0xA5 }, { 0xF0, 0xA5, 0xA5 }, { 0x9F, 0x5A, 0x5A } };
+-	bool ok = true;
+-
+-	for (int i = 0; i < 3; i++) {
+-		ok = dsim_send(open ? on[i] : off[i], 3) && ok;         /* (all three closed, whatever happened) */
+-		if (open && !ok) {
+-			break;
++	uint8_t val = 0;
++	bl_sda(true);
++	for (int b = 7; b >= 0; b--) {
++		delay(5);
++		bl_scl(true);
++		delay(5);
++		if (bl_sda_in()) {
++			val |= (uint8_t)(1u << b);
+ 		}
+-	}
+-	return ok;
++		bl_scl(false);
++	}
++	bl_sda(!ack);
++	delay(5);
++	bl_scl(true);
++	delay(5);
++	bl_scl(false);
++	bl_sda(true);
++	delay(5);
++	return val;
+ }
+ 
+-static void
+-say_bytes(const char *what, const uint8_t *bytes, uint32_t len)
++static bool
++lm36274_read_reg_locked(uint8_t reg, uint8_t *out)
+ {
+-	char line[3 * 40 + 1];
+-	uint32_t at = 0;
+-
+-	for (uint32_t i = 0; i < len && i < 40; i++) {
+-		at += (uint32_t)snprintf(line + at, sizeof(line) - at, " %02X", bytes[i]);
++	bl_i2c_start();
++	if (!bl_i2c_tx((uint8_t)(LM36274_ADDR << 1)) || !bl_i2c_tx(reg)) {
++		bl_i2c_stop();
++		return false;
++	}
++	bl_i2c_start();
++	if (!bl_i2c_tx((uint8_t)((LM36274_ADDR << 1) | 1u))) {
++		bl_i2c_stop();
++		return false;
+ 	}
+-	line[at] = 0;
+-	say("s6e3ha8: %s:%s\n", what, line);
++	*out = bl_i2c_rx(false);
++	bl_i2c_stop();
++	return true;
+ }
+ 
+-/* read the panel and work its gamma out (panel_gamma=1 or 2) */
+-static void
+-panel_gamma_init(uint32_t mode)
++static bool
++lm36274_write_reg_locked(uint8_t reg, uint8_t val)
+ {
+-	uint8_t id[3] = { 0 }, mtp[2][HA8_CA], ca[HA8_CA], aor[2];
+-	bool have_id, keys, have_mtp = false, have_ca = false, have_aor = false, same = true, repeated = true;
+-	uint32_t panel_id, clamped, show_all = 0;
+-	const char *refused = NULL;
+-	int match = -1;
+-
+-	lck_mtx_lock(panel_lock);
+-	have_id = panel_read(REG_ID, id, sizeof(id));
+-	keys = panel_keys(true);
+-	if (keys) {
+-		have_mtp = panel_read(REG_MTP, mtp[0], HA8_CA) && panel_read(REG_MTP, mtp[1], HA8_CA);
+-		have_ca = panel_read(REG_GAMMA, ca, HA8_CA);
+-		have_aor = panel_read(REG_AOR, aor, sizeof(aor));
+-	}
+-	keys = panel_keys(false) && keys;
+-	lck_mtx_unlock(panel_lock);
+-
+-	panel_id = (uint32_t)id[0] << 16 | (uint32_t)id[1] << 8 | id[2];
+-	gamma_panel = ha8_panel_of(panel_id);
+-	say("s6e3ha8: ID %06x%s: Samsung's tables for the %s panel; keys %s; DSIM CONFIG %x (per-frame read %s)\n",
+-	    panel_id, have_id ? "" : " (NOT READ)", gamma_panel->name, keys ? "opened and closed" : "NOT ALL SENT",
+-	    rd(DSIM_CONFIG), (rd(DSIM_CONFIG) & PER_FRAME_READ) ? "on" : "off");
+-	if (have_mtp) {
+-		say_bytes("MTP (C8)", mtp[0], HA8_CA);
+-		for (int i = 0; i < HA8_CA; i++) {
+-			same = same && mtp[0][i] == mtp[1][i];
+-			repeated = repeated && mtp[0][i] == mtp[0][0];
+-		}
+-		if (!same) {
+-			say_bytes("MTP read again", mtp[1], HA8_CA);
+-		}
+-		refused = !same ? "the two reads differ" : repeated ? "one byte 34 times" : NULL;
+-	} else {
+-		refused = keys ? "not read" : "not read (the keys were not sent)";
+-	}
+-	if (have_ca) {
+-		say_bytes("the boot loader's gamma (CA)", ca, HA8_CA);
+-	}
+-	if (have_aor) {
+-		say("s6e3ha8: the boot loader's AOR (B1): %02X %02X\n", aor[0], aor[1]);
+-	}
+-	if (refused != NULL) {
+-		say("s6e3ha8: no MTP (%s): brightness by the AOR alone\n", refused);
+-		return;
+-	}
+-	clamped = ha8_gamma(&gamma_work, gamma_panel, mtp[0], gamma_rows);
+-	for (int r = 0; r < HA8_ROWS && have_ca && match < 0; r++) {
+-		bool equal = true;
+-
+-		for (int i = 0; i < HA8_CA; i++) {
+-			equal = equal && gamma_rows[r][i] == ca[i];
+-		}
+-		match = equal ? r : -1;
+-	}
+-	if (match >= 0) {
+-		say("s6e3ha8: gamma worked out for the 74 luminances (%u values kept within range); the boot loader's is "
+-		    "the row of %u nits: the calculation agrees with Samsung's\n", clamped,
+-		    (unsigned)gamma_panel->rows[match].nits);
+-	} else {
+-		say("s6e3ha8: gamma worked out for the 74 luminances (%u values kept within range); the boot loader's "
+-		    "is %s\n", clamped, have_ca ? "none of them" : "not known");
+-	}
+-	(void)PE_parse_boot_argn("panel_gamma_log", &show_all, sizeof(show_all));
+-	for (int r = 0; r < HA8_ROWS; r++) {
+-		unsigned nits = gamma_panel->rows[r].nits;
+-		char what[16];
+-
+-		if (show_all || nits == 2 || nits == 100 || nits == 400) {
+-			snprintf(what, sizeof(what), "gamma[%3u] ", nits);      /* (Android's "gamma[%3d] : ") */
+-			say_bytes(what, gamma_rows[r], HA8_CA);
+-		}
+-	}
+-	gamma_ready = mode >= 2;
+-	say("s6e3ha8: brightness by %s\n", gamma_ready ? "gamma and AOR (Samsung's tables)" :
+-	    "the AOR alone (panel_gamma=1: worked out, not sent)");
++	bl_i2c_start();
++	bool ok = bl_i2c_tx((uint8_t)(LM36274_ADDR << 1)) && bl_i2c_tx(reg) && bl_i2c_tx(val);
++	bl_i2c_stop();
++	return ok;
+ }
+ 
+-/* brightness 0-255: Samsung's gamma row and AOR for the level, or (the fallback) the AOR alone, the light made to
+- * follow the level's square (a dim end that is usable) */
+ static int
+-panel_set(int level)
++lm36274_set(int level)
+ {
+-	static const uint8_t key_on[] = { 0xF0, 0x5A, 0x5A }, take[] = { 0xF7, 0x03 }, key_off[] = { 0xF0, 0xA5, 0xA5 };
+-	uint8_t gamma[1 + HA8_CA] = { REG_GAMMA };
+-	uint32_t aor;
+-	bool ok;
+-
+-	if (dsim == 0 || level < 0 || level > 255) {
++	if (!panel_ready || bl_gpio == 0) {
+ 		return EINVAL;
+ 	}
+-	if (gamma_ready) {
+-		int row = ha8_row_of_level(level);
+-
+-		aor = gamma_panel->aor[level];
+-		for (int i = 0; i < HA8_CA; i++) {
+-			gamma[1 + i] = gamma_rows[row][i];
+-		}
+-	} else {
+-		uint32_t lit = (uint32_t)(level * level);
+-
+-		/* (the dimmest is Samsung's level 0 of this panel's table once its ID is known: 0x0B72 on S1) */
+-		uint32_t dimmest = gamma_panel != NULL ? gamma_panel->aor[0] : AOR_DIMMEST;
+-
+-		aor = dimmest - (dimmest - AOR_BRIGHTEST) * lit / (255 * 255);
+-	}
+-	uint8_t aor_packet[] = { REG_AOR, (uint8_t)(aor >> 8), (uint8_t)aor };
+-
+-	lck_mtx_lock(panel_lock);
+-	ok = dsim_send(key_on, sizeof(key_on));
+-	ok = ok && (!gamma_ready || dsim_send(gamma, sizeof(gamma)));
+-	ok = ok && dsim_send(aor_packet, sizeof(aor_packet)) && dsim_send(take, sizeof(take));
+-	ok = dsim_send(key_off, sizeof(key_off)) && ok;         /* (the key off whatever happened) */
+-	if (ok) {
+-		panel_level = level;
++	if (level < 0) {
++		level = 0;
++	} else if (level > 255) {
++		level = 255;
++	}
++	if (level == panel_level) {
++		return 0;
++	}
++	uint32_t val11 = (level == 0) ? 0u : (uint32_t)((level * 2047 + 127) / 255);
++	uint8_t lsb = (uint8_t)(val11 & 0x7u);
++	uint8_t msb = (uint8_t)((val11 >> 3) & 0xffu);
++
++	e850_gpp0_lock();
++	uint32_t save_con = bl_rd(E850_GPP0_CON);
++	uint32_t save_dat = bl_rd(E850_GPP0_DAT);
++	bl_wr(E850_GPP0_DAT, save_dat & ~0xcu);
++	bl_wr(E850_GPP0_CON, save_con & ~0xff00u);
++	delay(5);
++
++	bool ok = lm36274_write_reg_locked(LM36274_REG_BL_LSB, lsb) &&
++	    lm36274_write_reg_locked(LM36274_REG_BL_MSB, msb);
++
++	bl_wr(E850_GPP0_DAT, (bl_rd(E850_GPP0_DAT) & ~0xcu) | (save_dat & 0xcu));
++	bl_wr(E850_GPP0_CON, (bl_rd(E850_GPP0_CON) & ~0xff00u) | (save_con & 0xff00u));
++	e850_gpp0_unlock();
++
++	if (!ok) {
++		return EIO;
++	}
++	panel_level = level;
++	if (level >= 16) {
++		panel_saved_level = level;
++	}
++	static uint64_t said_at;
++	static unsigned unsaid;
++	uint64_t now = mach_absolute_time(), sec;
++	nanoseconds_to_absolutetime(NSEC_PER_SEC, &sec);
++	if (said_at == 0 || now - said_at >= sec) {
++		printf("lm36274: brightness %d/255 (11-bit=%u, lsb=%#x msb=%#x; %u suppressed)\n",
++		    level, val11, lsb, msb, unsaid);
++		said_at = now;
++		unsaid = 0;
+ 	} else {
+-		panel_failures++;
++		unsaid++;
+ 	}
+-	lck_mtx_unlock(panel_lock);
+-	if (!ok && panel_failures <= 3) {
+-		say("s6e3ha8: brightness %d (%s, AOR 0x%x) not sent: the DSIM's FIFO did not take it "
+-		    "(FIFOCTRL %x, INTSRC %x)\n", level, gamma_ready ? "gamma row and AOR" : "AOR alone", aor,
+-		    rd(DSIM_FIFOCTRL), rd(DSIM_INTSRC));
+-	} else if (ok) {
+-		/* each set that was sent, at most a line a second (a slider dragged sends many): what went out */
+-		static uint64_t said_at;
+-		static uint32_t unsaid;
+-		uint64_t now = mach_absolute_time(), second;
+-
+-		nanoseconds_to_absolutetime(NSEC_PER_SEC, &second);
+-		if (said_at == 0 || now - said_at >= second) {
+-			say("s6e3ha8: brightness %d sent (%s, AOR 0x%04x; the DSIM took every packet; %u sets not logged "
+-			    "since the last line)\n", level, gamma_ready ? "gamma row and AOR" : "AOR alone", aor, unsaid);
+-			said_at = now;
+-			unsaid = 0;
+-		} else {
+-			unsaid++;
+-		}
+-	}
+-	return ok ? 0 : EIO;
++	return 0;
+ }
+ 
+ static int
+@@ -532,194 +235,124 @@ panel_sysctl_brightness(__unused struct sysctl_oid *oidp, __unused void *arg1, _
+ 	if (error != 0 || req->newptr == 0) {
+ 		return error;
+ 	}
+-	return panel_set(value);
++	if (value <= 0) {
++		panel_blanked = true;
++		return lm36274_set(0);
++	}
++	panel_blanked = false;
++	return lm36274_set(value);
+ }
+ 
+ SYSCTL_PROC(_kern_hakios, OID_AUTO, brightness, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_ANYBODY | CTLFLAG_KERN,
+     NULL, 0,
+-    panel_sysctl_brightness, "I", "the panel's brightness, 0-255 (-1: never set); writing sets it (Galaxy S9, panel=1)");
++    panel_sysctl_brightness, "I", "the panel's brightness, 0-255 (-1: never set); writing sets LM36274 backlight");
+ 
+-/* brightness 0-255 for the framebuffer (SweetFramebuffer.cpp): 0, or an errno (EINVAL while the panel is not started) */
+ int hakios_panel_brightness(int level);
+ int
+ hakios_panel_brightness(int level)
+ {
+-	return panel_set(level);
++	if (panel_blanked) {
++		if (level >= 16 && level <= 255) {
++			panel_saved_level = level;
++		}
++		return 0;
++	}
++	return lm36274_set(level);
+ }
+ 
+-/* a brightness in nits (iOS 27's swap brightness): the lowest level whose luminance row reaches it; the level sent, or -1 */
+ int hakios_panel_brightness_nits(uint32_t nits);
+ int
+ hakios_panel_brightness_nits(uint32_t nits)
+ {
+-	int level = 255;
+-
+-	if (gamma_ready && gamma_panel != NULL) {
+-		for (int l = 0; l <= 255; l++) {
+-			if (gamma_panel->rows[ha8_row_of_level(l)].nits >= nits) {
+-				level = l;
+-				break;
+-			}
+-		}
+-	} else {
+-		level = nits >= 400 ? 255 : (int)(nits * 255 / 400);
++	int level = nits >= 400 ? 255 : (int)(nits * 255 / 400);
++	if (level < 16) {
++		level = 16;
+ 	}
+-	return panel_set(level) == 0 ? level : -1;
++	if (panel_blanked) {
++		panel_saved_level = level;
++		return level;
++	}
++	return lm36274_set(level) == 0 ? level : -1;
+ }
+ 
+-
+-/*
+- * The panel dark, for a halt that powers the phone off (drivers/power/exynos/hakios.exynos_poweroff.c, halt_off=N): Samsung's
+- * display-off sequence (9F A5 A5, 28, 9F 5A 5A: star_a3_s0_display_off_cmdtbl) and then its exit sequence's sleep-in
+- * (9F A5 A5, 10, 9F 5A 5A, and its 100 ms: star_a3_s0_exit_cmdtbl, star_a3_s0_wait_sleep_in), with a frame's time between
+- * the two, as when Android turns the screen off. Without panel=1 too: the DSIM is mapped here if the driver never started.
+- * The lock is only tried (a halt does not wait on a brightness change that never ends); taken or not, the packets go.
+- * True when the DSIM took all of them. After it the panel shows nothing and keeps nothing to show: nothing turns it on
+- * again but its own power-on sequence, which only a restart (S-Boot) sends.
+- */
+ bool hakios_s6e3ha8_blank(int (*say_as)(const char *, ...));
+-
+ bool
+ hakios_s6e3ha8_blank(int (*say_as)(const char *, ...))
+ {
+-	static const uint8_t key1_on[] = { 0x9F, 0xA5, 0xA5 }, key1_off[] = { 0x9F, 0x5A, 0x5A };
+-	static const uint8_t display_off[] = { 0x28 }, sleep_in[] = { 0x10 };
+-	bool locked = panel_lock != NULL && lck_mtx_try_lock(panel_lock), off, asleep;
+-
+-	if (dsim == 0) {
+-		dsim = ml_io_map(DSIM_PA, 0x1000);
+-	}
+-	if (dsim == 0) {
+-		say_as("s6e3ha8: blank: cannot map the DSIM at 0x%lx\n", DSIM_PA);
+-		if (locked) {
+-			lck_mtx_unlock(panel_lock);
+-		}
+-		return false;
+-	}
+-	off = dsim_send(key1_on, sizeof(key1_on)) && dsim_send(display_off, sizeof(display_off));
+-	off = dsim_send(key1_off, sizeof(key1_off)) && off;
+-	say_as("s6e3ha8: blank: display off (28) %s (FIFOCTRL %x, INTSRC %x)%s\n", off ? "sent" : "NOT SENT", rd(DSIM_FIFOCTRL),
+-	    rd(DSIM_INTSRC), panel_lock == NULL ? "" : locked ? "" : "; the panel's lock was held: sent without it");
+-	delay(20 * 1000);                       /* a frame and more at 60 Hz */
+-	asleep = dsim_send(key1_on, sizeof(key1_on)) && dsim_send(sleep_in, sizeof(sleep_in));
+-	asleep = dsim_send(key1_off, sizeof(key1_off)) && asleep;
+-	delay(100 * 1000);                      /* Samsung's wait after sleep-in, before the supplies go */
+-	say_as("s6e3ha8: blank: sleep-in (10) %s (FIFOCTRL %x, INTSRC %x)\n", asleep ? "sent" : "NOT SENT", rd(DSIM_FIFOCTRL),
+-	    rd(DSIM_INTSRC));
+-	if (locked) {
+-		lck_mtx_unlock(panel_lock);
++	panel_blanked = true;
++	int err = lm36274_set(0);
++	if (say_as) {
++		say_as("lm36274: blank -> %d\n", err);
+ 	}
+-	return off && asleep;
++	return err == 0;
+ }
+ 
+-
+-/*
+- * panel_sleep=1 (off by default; with panel=1): the screen's off and on from iOS (backboardd's power request to the
+- * display service, MiniIOMobileFramebuffer.cpp, through hakios_display_power() in GenericARMPE.cpp) reach the panel:
+- *   off  9F A5 A5, 28 (display off), 9F 5A 5A; a frame; 9F A5 A5, 10 (sleep-in), 9F 5A 5A; Samsung's wait after sleep-in
+- *        (star_a3_s0_display_off_cmdtbl, then the sleep-in of star_a3_s0_exit_cmdtbl). The supplies stay on, and with
+- *        them what the panel was set to: its DSC and PPS, TE, the gamma.
+- *   on   9F A5 A5, 11 (sleep-out), 9F 5A 5A; Samsung's 10 ms after sleep-out (star_a3_s0_wait_sleep_out) and a frame more;
+- *        the brightness last set, again; then 9F A5 A5, 29 (display on), 9F 5A 5A (star_a3_s0_display_on_cmdtbl).
+- * Android goes further on its screen-off (the supplies off, the panel reset, and its whole init sequence at the next
+- * screen-on: DSC, PPS, sleep-out, TE on, ...). Here nothing of that init is sent again; whether the S6E3HA8 keeps all of
+- * it through a sleep-in is for the phone to show (if the picture comes back wrong or not at all: panel_sleep=0, and the
+- * screen as before -- dark only by its brightness). 0 sent, ENODEV without panel_sleep=1 (or panel=1), EIO if the DSIM
+- * did not take a packet.
+- */
+-static uint32_t panel_sleep;
+-static bool panel_asleep;
++bool hakios_s6e3ha8_is_blanked(void);
++bool
++hakios_s6e3ha8_is_blanked(void)
++{
++	return panel_blanked;
++}
+ 
+ int hakios_s6e3ha8_power(bool on);
+-
+ int
+ hakios_s6e3ha8_power(bool on)
+ {
+-	static const uint8_t key1_on[] = { 0x9F, 0xA5, 0xA5 }, key1_off[] = { 0x9F, 0x5A, 0x5A };
+-	static const uint8_t display_off[] = { 0x28 }, sleep_in[] = { 0x10 }, sleep_out[] = { 0x11 }, display_on[] = { 0x29 };
+-	bool first, second;
+-	int level;
+-
+-	if (!panel_sleep || dsim == 0 || panel_lock == NULL) {
++	if (!panel_ready) {
+ 		return ENODEV;
+ 	}
+-	lck_mtx_lock(panel_lock);
+-	if (on == !panel_asleep) {
+-		lck_mtx_unlock(panel_lock);
+-		return 0;                       /* (already so) */
+-	}
+ 	if (!on) {
+-		first = dsim_send(key1_on, sizeof(key1_on)) && dsim_send(display_off, sizeof(display_off));
+-		first = dsim_send(key1_off, sizeof(key1_off)) && first;
+-		delay(20 * 1000);               /* a frame and more at 60 Hz */
+-		second = dsim_send(key1_on, sizeof(key1_on)) && dsim_send(sleep_in, sizeof(sleep_in));
+-		second = dsim_send(key1_off, sizeof(key1_off)) && second;
+-		delay(100 * 1000);              /* Samsung's wait after sleep-in */
+-		panel_asleep = true;
+-		level = panel_level;
+-	} else {
+-		first = dsim_send(key1_on, sizeof(key1_on)) && dsim_send(sleep_out, sizeof(sleep_out));
+-		first = dsim_send(key1_off, sizeof(key1_off)) && first;
+-		delay(30 * 1000);               /* Samsung's 10 ms, and a frame more */
+-		panel_asleep = false;
+-		level = panel_level;
+-		second = true;
+-	}
+-	lck_mtx_unlock(panel_lock);
+-	if (on) {
+-		if (level >= 0) {
+-			(void)panel_set(level);         /* (logs itself) */
+-		}
+-		lck_mtx_lock(panel_lock);
+-		delay(20 * 1000);
+-		second = dsim_send(key1_on, sizeof(key1_on)) && dsim_send(display_on, sizeof(display_on));
+-		second = dsim_send(key1_off, sizeof(key1_off)) && second;
+-		lck_mtx_unlock(panel_lock);
++		panel_blanked = true;
++		return lm36274_set(0);
+ 	}
+-	say("s6e3ha8: panel_sleep: %s: %s %s, %s %s (brightness %d; FIFOCTRL %x, INTSRC %x)\n", on ? "screen on" : "screen off",
+-	    on ? "sleep-out (11)" : "display off (28)", first ? "sent" : "NOT SENT", on ? "display on (29)" : "sleep-in (10)",
+-	    second ? "sent" : "NOT SENT", level, rd(DSIM_FIFOCTRL), rd(DSIM_INTSRC));
+-	return first && second ? 0 : EIO;
++	panel_blanked = false;
++	return lm36274_set(panel_saved_level > 0 ? panel_saved_level : 160);
+ }
+ 
++void hakios_s6e3ha8_init(void);
+ void
+ hakios_s6e3ha8_init(void)
+ {
+-	uint32_t enabled = 0, level = 0, mode = 2;
++	uint32_t enabled = 0, level = 0;
+ 
+ 	(void)PE_parse_boot_argn("panel", &enabled, sizeof(enabled));
+ 	if ((sweet_speed_flags() & 512) != 0) {
+-		enabled = 1;                    /* (the iOS 27 command line is short of room: sweetspeed&512 is panel=1) */
++		enabled = 1;
+ 	}
+ 	if (enabled == 0) {
+ 		return;
+ 	}
+-	panel_lock = lck_mtx_alloc_init(lck_grp_alloc_init("s6e3ha8", LCK_GRP_ATTR_NULL), LCK_ATTR_NULL);
+-	dsim = ml_io_map(DSIM_PA, 0x1000);
+-	if (dsim == 0) {
+-		say("s6e3ha8: cannot map the DSIM at 0x%lx\n", DSIM_PA);
++	bl_gpio = ml_io_map(E850_PINCTRL_PERI_PA, 0x1000);
++	if (bl_gpio == 0) {
++		printf("lm36274: cannot map PINCTRL_PERI at %#lx\n", E850_PINCTRL_PERI_PA);
+ 		return;
+ 	}
+-	(void)PE_parse_boot_argn("panel_gamma", &mode, sizeof(mode));
+-	say("s6e3ha8: DSIM0: FIFOCTRL %x, INTSRC %x; panel_gamma=%u; kern.hakios.brightness sets the panel's brightness\n",
+-	    rd(DSIM_FIFOCTRL), rd(DSIM_INTSRC), mode);
+-	if (mode >= 1) {
+-		panel_gamma_init(mode);
++	uint8_t lsb = 0, msb = 0;
++	e850_gpp0_lock();
++	uint32_t save_con = bl_rd(E850_GPP0_CON);
++	uint32_t save_dat = bl_rd(E850_GPP0_DAT);
++	bl_wr(E850_GPP0_DAT, save_dat & ~0xcu);
++	bl_wr(E850_GPP0_CON, save_con & ~0xff00u);
++	delay(5);
++	bool ok = lm36274_read_reg_locked(LM36274_REG_BL_LSB, &lsb) &&
++	    lm36274_read_reg_locked(LM36274_REG_BL_MSB, &msb);
++	bl_wr(E850_GPP0_DAT, (bl_rd(E850_GPP0_DAT) & ~0xcu) | (save_dat & 0xcu));
++	bl_wr(E850_GPP0_CON, (bl_rd(E850_GPP0_CON) & ~0xff00u) | (save_con & 0xff00u));
++	e850_gpp0_unlock();
++
++	if (!ok) {
++		printf("lm36274: no ACK at 0x11 on I2C1 (GPP0 CON=%#x DAT=%#x)\n", save_con, save_dat);
++		return;
+ 	}
+-	(void)hakios_panel_register("s6e3ha8", panel_set);
+-	(void)PE_parse_boot_argn("panel_sleep", &panel_sleep, sizeof(panel_sleep));
+-	if (panel_sleep) {
+-		say("s6e3ha8: panel_sleep=%u: the screen's off from iOS puts the panel to sleep (28, 10), its on wakes it (11, 29)\n",
+-		    panel_sleep);
++	uint32_t cur11 = ((uint32_t)msb << 3) | (lsb & 0x7u);
++	panel_level = (int)((cur11 * 255u + 1023u) / 2047u);
++	if (panel_level > 0) {
++		panel_saved_level = panel_level;
+ 	}
++	panel_ready = true;
++	printf("lm36274: found at 0x11 (I2C1 GPP0[2:3]): lsb=%#x msb=%#x -> %u/2047 (level %d/255); kern.hakios.brightness ready\n",
++	    lsb, msb, cur11, panel_level);
+ 	if (PE_parse_boot_argn("panel_brightness", &level, sizeof(level))) {
+-		int error = panel_set((int)level);
+-
+-		if (gamma_ready && level <= 255) {
+-			say("s6e3ha8: brightness %u: %s (the row of %u nits, AOR 0x%04x)\n", level, error == 0 ? "sent" :
+-			    "NOT SENT", gamma_panel->rows[ha8_row_of_level((int)level)].nits, gamma_panel->aor[level]);
+-		} else {
+-			say("s6e3ha8: brightness %u: %s\n", level, error == 0 ? "sent" : "NOT SENT");
+-		}
++		(void)lm36274_set((int)level);
+ 	}
  }
 diff --git a/bsd/dev/herolte_ufs.c b/bsd/dev/herolte_ufs.c
 index bf7d0f0..614af50 100644
@@ -1485,7 +2969,7 @@ index bf7d0f0..614af50 100644
  	uintptr_t const *reg = NULL;
  	unsigned int size = 0;
 diff --git a/bsd/dev/starlte_gpu.c b/bsd/dev/starlte_gpu.c
-index 8c30139..e8a1696 100644
+index 8c30139..7b0132b 100644
 --- a/bsd/dev/starlte_gpu.c
 +++ b/bsd/dev/starlte_gpu.c
 @@ -39,11 +39,11 @@ static unsigned sg_cool_level;          /* starlte_gpu_thermal(): 0 the boot's r
@@ -1548,13 +3032,13 @@ index 8c30139..e8a1696 100644
 +	if (sg_boot_khz != 0 && a21_cmu_top && a21_cmu_g3d && sg_gpu && (sg_rd(pmu, SG_PMU_G3D_STAT) & 1u)) {
 +		/* Already switched onto PLL_G3D: never reset MUX_BUSD back to the 400 MHz switch clock! */
 +		return true;
-+	}
-+	if (!a21_cmu_top) {
-+		a21_cmu_top = ml_io_map(A21_TOP_PA, 0x3000);
  	}
 -	static vm_offset_t cmu;
 -	if (!cmu) {
 -		cmu = ml_io_map(SG_CMU_PA, 0x2000);
++	if (!a21_cmu_top) {
++		a21_cmu_top = ml_io_map(A21_TOP_PA, 0x3000);
++	}
 +	if (!a21_cmu_g3d) {
 +		a21_cmu_g3d = ml_io_map(SG_CMU_PA, 0x3000);
  	}
@@ -1741,7 +3225,38 @@ index 8c30139..e8a1696 100644
  	}
  	bool ok = i == n;
  	if (!ok) {
-@@ -1585,9 +1652,9 @@ static uint32_t sgu_flushred;
+@@ -1558,6 +1625,30 @@ static uint32_t sgu_q_spin_us = 200;                    /* boot-arg sgu_spin_us
+  * ahead of the GPU on average and up to ten (queued 55 ms on average in a 57 fps scroll: frames on time, each one late).
+  */
+ static uint32_t sgu_q_depth = SGU_QUEUE;
++uint32_t sweet_fb_wait_us = 3500;
++uint32_t sweet_fb_swapwait = 0;
++
++static int
++sgu_depth_sysctl(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)
++{
++	int value = (int)__atomic_load_n(&sgu_q_depth, __ATOMIC_RELAXED), error;
++	error = sysctl_io_number(req, value, sizeof(value), &value, NULL);
++	if (error != 0 || req->newptr == 0) {
++		return error;
++	}
++	if (value < 16 || value > (int)SGU_QUEUE) {
++		return EINVAL;
++	}
++	__atomic_store_n(&sgu_q_depth, (uint32_t)value, __ATOMIC_RELEASE);
++	thread_wakeup((event_t)&sgu_q_count);
++	return 0;
++}
++SYSCTL_PROC(_kern_hakios, OID_AUTO, sgu_depth, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, NULL, 0,
++    sgu_depth_sysctl, "I", "max queued GPU chains (16..256)");
++SYSCTL_UINT(_kern_hakios, OID_AUTO, sweetfb_wait_us, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &sweet_fb_wait_us, 0,
++    "max us vsyncFired waits for pending GPU chains");
++SYSCTL_UINT(_kern_hakios, OID_AUTO, sweetfb_swapwait, CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, &sweet_fb_swapwait, 0,
++    "wait for previous swap GPU chains inside SwapEnd");
+ /*
+  * boot-arg sgu_flushred=1 (off by default): the Mali's flush reduction, as Linux's Panfrost driver uses it on this GPU.
+  * Every chain is configured to clean and invalidate the GPU's caches when it starts and when it ends. With flush
+@@ -1585,9 +1676,9 @@ static uint32_t sgu_flushred;
  #define JOB_IRQ_MASK            0x1008
  #define JOB_IRQ_STATUS          0x100c
  #define MMU_IRQ_MASK            0x2008
@@ -1754,7 +3269,7 @@ index 8c30139..e8a1696 100644
  #define SGU_MMU_BITS            0x00030003u     /* AS0 and AS1: page fault (n) and bus error (n + 16) */
  #define SGU_GPU_BITS            0x81u           /* GPU_FAULT and MULTIPLE_GPU_FAULTS, what the polled path looks at */
  extern kern_return_t starlte_gic_spi_attach(uint32_t intid, bool edge, void (*handler)(void *context, uint32_t intid), void *context);
-@@ -2302,82 +2369,40 @@ starlte_gpu_user_wait_seq_for(uint64_t seq, uint64_t timeout_ns, uint64_t *done)
+@@ -2302,82 +2393,40 @@ starlte_gpu_user_wait_seq_for(uint64_t seq, uint64_t timeout_ns, uint64_t *done)
  static void
  sg_jobs(vm_offset_t pmu)
  {
@@ -1766,22 +3281,22 @@ index 8c30139..e8a1696 100644
 -	vm_offset_t cmu = ml_io_map(SG_CMU_PA, 0x1000);
 -	if (!cmu || !(sg_rd(cmu, 0x140) & (1u << 29))) {
 -		printf("STARLTE GPU: stage 2: PLL_G3D not locked; no jobs\n");
-+	if (!a21_g52_domain_and_clocks(pmu)) {
- 		return;
- 	}
+-		return;
+-	}
 -	uint8_t was = 0, now = 0;
 -	if (!starlte_pmic_read(1, SG_BUCK6, &was)) {
 -		printf("STARLTE GPU: stage 2: BUCK6 unreadable; no jobs\n");
-+	uint32_t prod = sg_rd(sg_gpu, GPU_ID) >> 16;
-+	if (prod != 0x7212u && (prod & 0xf000u) != 0x7000u) {
-+		printf("A21S GPU: unexpected GPU_ID product %#x; no jobs\n", prod);
++	if (!a21_g52_domain_and_clocks(pmu)) {
  		return;
  	}
 -	/* 0x20 = 500 mV .. 0x70 = 1000 mV; anything else is not vdd_g3d as known. */
 -	if (was < 0x20 || was > 0x70) {
 -		printf("STARLTE GPU: stage 2: BUCK6 vsel %#x unexpected; no jobs\n", was);
--		return;
--	}
++	uint32_t prod = sg_rd(sg_gpu, GPU_ID) >> 16;
++	if (prod != 0x7212u && (prod & 0xf000u) != 0x7000u) {
++		printf("A21S GPU: unexpected GPU_ID product %#x; no jobs\n", prod);
+ 		return;
+ 	}
 -	bool volt = starlte_pmic_write(1, SG_BUCK6, SG_BUCK6_950MV);
 -	delay(1000);                                    /* ramp: well under 1 ms */
 -	(void)starlte_pmic_read(1, SG_BUCK6, &now);
@@ -1855,7 +3370,7 @@ index 8c30139..e8a1696 100644
  }
  
  /*
-@@ -2391,47 +2416,41 @@ restore:
+@@ -2391,47 +2440,41 @@ restore:
  static uint32_t
  sg_clock_khz(void)
  {
@@ -1928,7 +3443,7 @@ index 8c30139..e8a1696 100644
  	}
  }
  
-@@ -2569,12 +2588,11 @@ sg_thread(void *arg, __unused wait_result_t wr)
+@@ -2569,12 +2612,11 @@ sg_thread(void *arg, __unused wait_result_t wr)
  		printf("STARLTE GPU: PMU mapping failed\n");
  		return;
  	}
@@ -1945,6 +3460,253 @@ index 8c30139..e8a1696 100644
  		sg_jobs(pmu);
  	}
  	sg_msleep(52000);
+diff --git a/bsd/dev/starlte_muic.c b/bsd/dev/starlte_muic.c
+index 738e49d..caed541 100644
+--- a/bsd/dev/starlte_muic.c
++++ b/bsd/dev/starlte_muic.c
+@@ -139,50 +139,211 @@ starlte_muic_init(void)
+ STARTUP(EARLY_BOOT, STARTUP_RANK_LAST, starlte_muic_init);
+ 
+ /*
+- * The Galaxy S9's fuel gauge for iOS's battery (iokit/Kernel/arm/SweetBattery.cpp, boot-arg sweetfg=1): the MAX77705's
+- * gauge at 0x36 on this same bus, READ ONLY (16-bit little-endian registers; facts from Scion's 16.5 driver
+- * drivers/power/max77705/hakios.max77705.c): 0x00 status (bit 3: no battery), 0x06 RepSOC (1/256 %), 0x09 VCELL
+- * (78.125 uV), 0x0A Current (signed, 312.5 uA with the S9's 5 mOhm sense resistor; above 0 while charging), 0x05 RepCap
+- * and 0x35 FullCapRep (mAh). Nothing is written to the chip; the bus is brought up as the switch's code does.
+- * 0, or EIO. The cable: the MUIC's BC_STATUS bit 7 (VBUS), into *vbus.
++ * Galaxy A21s (Exynos 850) S2MU106 fuel gauge (0x3b) & MUIC (0x3e) on I2C0 (GPP0[0]=SDA, GPP0[1]=SCL, 0x139b0020).
++ * Read-only: polls VBAT (0x04..0x05), CURRENT (0x06..0x07), RSOC (0x08..0x09), and MUIC DEVICE_APPLE (0x4e bit 1 VBUS).
++ * Shares muic_bus_lock via e850_gpp0_lock/unlock so I2C1 (LM36274 on GPP0[2:3]) never races on GPP0_CON.
+  */
+-int starlte_fg_read(unsigned *percent, unsigned *mv, int *ma, unsigned *rem_mah, unsigned *full_mah, bool *vbus);
++#define E850_PINCTRL_PERI_PA    0x139b0000UL
++#define E850_GPP0_CON           0x0020u
++#define E850_GPP0_DAT           0x0024u
++#define S2MU106_FG_ADDR         0x3bu
++#define S2MU106_MUIC_ADDR       0x3eu
++#define S2MU106_REG_DEVICE_APPLE 0x4eu
+ 
+-static uint32_t
+-fg_read16(uint8_t reg, uint16_t *v)
++static vm_offset_t e850_peri_gpio;
++
++void e850_gpp0_lock(void);
++void e850_gpp0_unlock(void);
++
++void
++e850_gpp0_lock(void)
++{
++	lck_mtx_lock(&muic_bus_lock);
++}
++
++void
++e850_gpp0_unlock(void)
++{
++	lck_mtx_unlock(&muic_bus_lock);
++}
++
++static inline uint32_t
++gpp0_rd(uint32_t off)
++{
++	return *(volatile uint32_t *)(e850_peri_gpio + off);
++}
++
++static inline void
++gpp0_wr(uint32_t off, uint32_t val)
++{
++	*(volatile uint32_t *)(e850_peri_gpio + off) = val;
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++static inline void
++fg_sda(bool high)
++{
++	uint32_t c = gpp0_rd(E850_GPP0_CON) & ~0xfu;
++	gpp0_wr(E850_GPP0_CON, c | (high ? 0u : 1u));
++}
++
++static inline void
++fg_scl(bool high)
++{
++	uint32_t c = gpp0_rd(E850_GPP0_CON) & ~0xf0u;
++	gpp0_wr(E850_GPP0_CON, c | (high ? 0u : 0x10u));
++	if (high) {
++		for (unsigned i = 0; i < 50 && !(gpp0_rd(E850_GPP0_DAT) & 2u); i++) {
++			delay(1);
++		}
++	}
++}
++
++static inline bool
++fg_sda_in(void)
++{
++	return (gpp0_rd(E850_GPP0_DAT) & 1u) != 0;
++}
++
++static void
++fg_i2c_start(void)
++{
++	fg_sda(true);
++	fg_scl(true);
++	delay(5);
++	fg_sda(false);
++	delay(5);
++	fg_scl(false);
++	delay(5);
++}
++
++static void
++fg_i2c_stop(void)
+ {
+-	uint8_t b[2] = { 0, 0 };
+-	uint32_t e = hakios_hsi2c_read_reg(&bus, 0x36, reg, b, 2);
+-	*v = (uint16_t)(b[0] | (b[1] << 8));
+-	return e;
++	fg_sda(false);
++	delay(5);
++	fg_scl(true);
++	delay(5);
++	fg_sda(true);
++	delay(5);
+ }
+ 
++static bool
++fg_i2c_tx(uint8_t byte)
++{
++	for (int b = 7; b >= 0; b--) {
++		fg_sda(((byte >> b) & 1u) != 0);
++		delay(5);
++		fg_scl(true);
++		delay(5);
++		fg_scl(false);
++	}
++	fg_sda(true);
++	delay(5);
++	fg_scl(true);
++	delay(5);
++	bool ack = !fg_sda_in();
++	fg_scl(false);
++	delay(5);
++	return ack;
++}
++
++static uint8_t
++fg_i2c_rx(bool ack)
++{
++	uint8_t val = 0;
++	fg_sda(true);
++	for (int b = 7; b >= 0; b--) {
++		delay(5);
++		fg_scl(true);
++		delay(5);
++		if (fg_sda_in()) {
++			val |= (uint8_t)(1u << b);
++		}
++		fg_scl(false);
++	}
++	fg_sda(!ack);
++	delay(5);
++	fg_scl(true);
++	delay(5);
++	fg_scl(false);
++	fg_sda(true);
++	delay(5);
++	return val;
++}
++
++static bool
++fg_read_reg(uint8_t addr, uint8_t reg, uint8_t *out, unsigned len)
++{
++	fg_i2c_start();
++	if (!fg_i2c_tx((uint8_t)(addr << 1)) || !fg_i2c_tx(reg)) {
++		fg_i2c_stop();
++		return false;
++	}
++	fg_i2c_start();
++	if (!fg_i2c_tx((uint8_t)((addr << 1) | 1u))) {
++		fg_i2c_stop();
++		return false;
++	}
++	for (unsigned i = 0; i < len; i++) {
++		out[i] = fg_i2c_rx(i + 1 < len);
++	}
++	fg_i2c_stop();
++	return true;
++}
++
++int starlte_fg_read(unsigned *percent, unsigned *mv, int *ma, unsigned *rem_mah, unsigned *full_mah, bool *vbus);
++
+ int
+ starlte_fg_read(unsigned *percent, unsigned *mv, int *ma, unsigned *rem_mah, unsigned *full_mah, bool *vbus)
+ {
+-	uint16_t status = 0, soc = 0, vcell = 0, cur = 0, cap = 0, full = 0;
+-	uint8_t bc = 0;
+-	uint32_t e;
++	uint8_t buf[6] = { 0 };
++	uint8_t apple = 0;
++	bool ok_fg = false, ok_muic = false;
++
+ 	lck_mtx_lock(&muic_bus_lock);
+-	if (!muic_bus_up()) {
+-		lck_mtx_unlock(&muic_bus_lock);
+-		return EIO;
++	if (e850_peri_gpio == 0) {
++		e850_peri_gpio = ml_io_map(E850_PINCTRL_PERI_PA, 0x1000);
++		if (e850_peri_gpio == 0) {
++			lck_mtx_unlock(&muic_bus_lock);
++			return EIO;
++		}
+ 	}
+-	e = fg_read16(0x00, &status) | fg_read16(0x06, &soc) | fg_read16(0x09, &vcell) | fg_read16(0x0A, &cur) |
+-	    fg_read16(0x05, &cap) | fg_read16(0x35, &full);
+-	(void)hakios_hsi2c_read_reg(&bus, MUIC, MUIC_BC_STATUS, &bc, 1);
++	uint32_t save_con = gpp0_rd(E850_GPP0_CON);
++	uint32_t save_dat = gpp0_rd(E850_GPP0_DAT);
++	/* Drive low when pin is switched to output (CON=1) for open-drain I2C0 on GPP0[0:1] */
++	gpp0_wr(E850_GPP0_DAT, save_dat & ~3u);
++	gpp0_wr(E850_GPP0_CON, save_con & ~0xffu);
++	delay(5);
++
++	ok_fg = fg_read_reg(S2MU106_FG_ADDR, 0x04, buf, 6);
++	ok_muic = fg_read_reg(S2MU106_MUIC_ADDR, S2MU106_REG_DEVICE_APPLE, &apple, 1);
++
++	gpp0_wr(E850_GPP0_DAT, (gpp0_rd(E850_GPP0_DAT) & ~3u) | (save_dat & 3u));
++	gpp0_wr(E850_GPP0_CON, (gpp0_rd(E850_GPP0_CON) & ~0xffu) | (save_con & 0xffu));
+ 	lck_mtx_unlock(&muic_bus_lock);
+-	if (e != 0 || (status & 0x8) != 0) {
++
++	if (!ok_fg) {
+ 		return EIO;
+ 	}
+-	*percent = (unsigned)soc / 256u;
+-	if (*percent > 100) {
+-		*percent = 100;
++	uint16_t raw_vbat = (uint16_t)(buf[0] | ((uint16_t)buf[1] << 8));
++	int16_t raw_cur   = (int16_t)(buf[2] | ((uint16_t)buf[3] << 8));
++	uint16_t raw_rsoc = (uint16_t)(buf[4] | ((uint16_t)buf[5] << 8));
++
++	unsigned v_mv = (unsigned)(((uint32_t)raw_vbat * 125u) / 1024u);
++	unsigned pct  = (unsigned)(((uint32_t)raw_rsoc * 100u + 8192u) / 16384u);
++	if (pct < 1u) {
++		pct = 1u;
++	} else if (pct > 100u) {
++		pct = 100u;
+ 	}
+-	*mv = (unsigned)((uint64_t)vcell * 78125u / 1000000u);
+-	*ma = (int)((int64_t)(int16_t)cur * 3125 / 10000);
+-	*rem_mah = cap;
+-	*full_mah = full;
+-	*vbus = (bc & 0x80) != 0;
++	int cur_ma = (int)(((int32_t)raw_cur * 1000) / 2048);
++
++	*percent = pct;
++	*mv = v_mv;
++	*ma = cur_ma;
++	*full_mah = 5000u;
++	*rem_mah = (5000u * pct + 50u) / 100u;
++	*vbus = ok_muic ? ((apple & 0x02u) != 0) : false;
+ 	return 0;
+ }
 diff --git a/bsd/dev/starlte_sd.c b/bsd/dev/starlte_sd.c
 index 3ac8fab..00077e4 100644
 --- a/bsd/dev/starlte_sd.c
@@ -1976,7 +3738,7 @@ index 3ac8fab..00077e4 100644
  	PE_parse_boot_argn("sdprobe", &mode, sizeof(mode));
  	PE_parse_boot_argn("sdhold", &hold, sizeof(hold));
 diff --git a/bsd/dev/starlte_touch.c b/bsd/dev/starlte_touch.c
-index cc08d33..e81ae6e 100644
+index cc08d33..4e45940 100644
 --- a/bsd/dev/starlte_touch.c
 +++ b/bsd/dev/starlte_touch.c
 @@ -141,10 +141,11 @@ st_msleep(unsigned ms)
@@ -2006,7 +3768,7 @@ index cc08d33..e81ae6e 100644
  	uint32_t chans = acpm_rd(ACPM_INITDATA + 0x08);
  	uint32_t ap_max = acpm_rd(ACPM_INITDATA + 0x18);
  	char build[26];
-@@ -315,47 +320,55 @@ static void
+@@ -315,47 +320,58 @@ static void
  st_cpu_dvfs(void)
  {
  	char arg[32] = "";
@@ -2058,19 +3820,22 @@ index cc08d33..e81ae6e 100644
 +		 */
 +		uint32_t smif[4] = { 0, 1539000, 0, stamp };
 +		uint32_t sint[4] = { 1, 667000, 0, stamp };
++		uint32_t saud[4] = { 5, 1033000, 0, stamp };
 +		uint32_t sdisp[4] = { 7, 400000, 0, stamp };
-+		bool ok_mif = false, ok_int = false, ok_disp = false;
++		bool ok_mif = false, ok_int = false, ok_aud = false, ok_disp = false;
 +		if (ok1 && bus_on) {
 +			ok_mif = acpm_send_on(c, id, smif);
 +			ok_int = acpm_send_on(c, id, sint);
++			ok_aud = acpm_send_on(c, id, saud);
 +			ok_disp = acpm_send_on(c, id, sdisp);
  		}
 -		printf("STARLTE DVFS: channel id %u: cpucl0 %u kHz %s (reply %#x %#x %#x), cpucl1 %u kHz %s (reply %#x %#x "
 -		    "%#x); FREQ_GET says %u / %u kHz\n", id, little, ok0 ? "sent" : "no reply", set0[0], set0[1], set0[2], big,
 -		    ok1 ? "sent" : "no reply", set1[0], set1[1], set1[2], get0[1], get1[1]);
-+		printf("A21S DVFS: ch %u: cpucl0 %u (%s, r %#x) cpucl1 %u (%s, r %#x); bus=%u MIF=%s/%#x INT=%s/%#x DISP=%s/%#x\n",
++		printf("A21S DVFS: ch %u: cpucl0 %u (%s, r %#x) cpucl1 %u (%s, r %#x); bus=%u MIF=%s/%#x INT=%s/%#x AUD=%s/%#x DISP=%s/%#x\n",
 +		    id, little, ok0 ? "ok" : "err", set0[1], big, ok1 ? "ok" : "err", set1[1], bus_on,
-+		    ok_mif ? "ok" : "skip", smif[1], ok_int ? "ok" : "skip", sint[1], ok_disp ? "ok" : "skip", sdisp[1]);
++		    ok_mif ? "ok" : "skip", smif[1], ok_int ? "ok" : "skip", sint[1],
++		    ok_aud ? "ok" : "skip", saud[1], ok_disp ? "ok" : "skip", sdisp[1]);
  		if (ok1) {
  			break;
  		}
@@ -2083,7 +3848,7 @@ index cc08d33..e81ae6e 100644
  }
  
  static bool
-@@ -422,8 +435,12 @@ starlte_acpm_dvfs(uint32_t domain, uint32_t khz)
+@@ -422,8 +438,12 @@ starlte_acpm_dvfs(uint32_t domain, uint32_t khz)
  	if (!acpm_ready() || acpm_chans == 0) {
  		return false;
  	}
@@ -2098,7 +3863,7 @@ index cc08d33..e81ae6e 100644
  	printf("STARLTE DVFS: domain %u %u kHz %s (reply %#x %#x %#x)\n", domain, khz, ok ? "sent" : "no reply",
  	    cmd[0], cmd[1], cmd[2]);
  	return ok;
-@@ -926,6 +943,11 @@ static const struct st_step st_script_bright[] = {
+@@ -926,6 +946,11 @@ static const struct st_step st_script_bright[] = {
  	{ 98, 1, 0, 0, 0, 0 },                  /* Home: closes it */
  };
  
@@ -2110,7 +3875,7 @@ index cc08d33..e81ae6e 100644
  static void
  st_script_thread(void *arg, __unused wait_result_t wr)
  {
-@@ -948,6 +970,7 @@ st_script_thread(void *arg, __unused wait_result_t wr)
+@@ -948,6 +973,7 @@ st_script_thread(void *arg, __unused wait_result_t wr)
  	case 4: script = st_script_tour; count = sizeof(st_script_tour) / sizeof(st_script_tour[0]); break;
  	case 5: script = st_script_bench; count = sizeof(st_script_bench) / sizeof(st_script_bench[0]); break;
  	case 6: script = st_script_bright; count = sizeof(st_script_bright) / sizeof(st_script_bright[0]); break;
@@ -2118,7 +3883,7 @@ index cc08d33..e81ae6e 100644
  	default: script = (const struct st_step *)st_script; count = sizeof(st_script) / sizeof(st_script[0]); break;
  	}
  	for (unsigned i = 0; i < count; i++) {
-@@ -1095,10 +1118,10 @@ hakios_input_console_touch(const char *arg)
+@@ -1095,10 +1121,10 @@ hakios_input_console_touch(const char *arg)
  		return;
  	}
  	st_con_job.key = -1;
@@ -2133,7 +3898,7 @@ index cc08d33..e81ae6e 100644
  	st_con_job.ms = v[4] < 50 ? 50 : v[4] > 5000 ? 5000 : (unsigned)v[4];
  	printf("STARLTE TOUCH: console %s %d,%d -> %d,%d (panel pixels) in %u ms\n", n == 2 ? "tap" : "swipe", st_con_job.x0,
  	    st_con_job.y0, st_con_job.x1, st_con_job.y1, n == 2 ? 70 : st_con_job.ms);
-@@ -1137,21 +1160,124 @@ hakios_input_console_button(const char *arg)
+@@ -1137,21 +1163,179 @@ hakios_input_console_button(const char *arg)
  	(void)st_con_start();
  }
  
@@ -2165,10 +3930,24 @@ index cc08d33..e81ae6e 100644
 +static void
 +a21s_touch_thread(__unused void *arg, __unused wait_result_t wr)
 +{
++	extern bool hakios_s6e3ha8_is_blanked(void);
++#if defined(ARM64_BOARD_CONFIG_A5XELTE)
++	extern uint64_t a5xelte_power_pressed_at;
++#endif
 +	/* Raise Cortex-A55 clusters via Exynos 850 ACPM DVFS once root mount settles. */
 +	st_msleep(1500);
-+	if (acpm_ready()) {
++	bool have_acpm = acpm_ready();
++	uint8_t pwr_idle = 0;
++	bool pwr_poll_ok = false;
++	if (have_acpm) {
 +		st_cpu_dvfs();
++		uint8_t st0 = 0;
++		if (pmic_read(1, 0x0cu, &st0)) {
++			pwr_idle = st0 & 1u;
++			pwr_poll_ok = true;
++			printf("A21S INPUT: S2MPU12 STATUS1 (0x0c) = %#x (idle_pwron=%u); hardware Power key armed\n",
++			    st0, pwr_idle);
++		}
 +	}
 +	uint64_t pa = 0;
 +	if (!PE_parse_boot_argn("a21s_mbox", &pa, sizeof(pa)) || pa == 0) {
@@ -2192,10 +3971,44 @@ index cc08d33..e81ae6e 100644
 +	mb->xnu_hb = 1;
 +	__asm__ volatile ("dsb sy" ::: "memory");
 +
-+	uint32_t tail = 0, last_chip = 0, hb_ticks = 0;
++	uint32_t tail = 0, last_chip = 0, hb_ticks = 0, pwr_ticks = 0;
 +	uint64_t chord_at = 0;
 +	uint32_t down_mask = 0;
++	int pwr_posted = 0, pwr_cand = 0, pwr_cand_cnt = 0;
 +	for (;;) {
++		bool blanked = hakios_s6e3ha8_is_blanked();
++		if (blanked && down_mask != 0) {
++			for (int f = 0; f < ST_FINGERS; f++) {
++				if (down_mask & (1u << f)) {
++					sweet_hid_touch(f, 0, 0, 0);
++				}
++			}
++			down_mask = 0;
++		}
++		if (pwr_poll_ok && ++pwr_ticks >= 10) {
++			pwr_ticks = 0;
++			uint8_t st = 0;
++			if (pmic_read(1, 0x0cu, &st)) {
++				int raw_down = ((st & 1u) != pwr_idle) ? 1 : 0;
++				if (raw_down == pwr_cand) {
++					if (pwr_cand_cnt < 2)
++						pwr_cand_cnt++;
++				} else {
++					pwr_cand = raw_down;
++					pwr_cand_cnt = 1;
++				}
++				if (pwr_cand_cnt >= 2 && pwr_cand != pwr_posted) {
++					pwr_posted = pwr_cand;
++#if defined(ARM64_BOARD_CONFIG_A5XELTE)
++					if (pwr_posted)
++						a5xelte_power_pressed_at = mach_absolute_time();
++#endif
++					printf("A21S INPUT: S2MPU12 KEY_POWER %s (STATUS1=%#x)\n",
++					    pwr_posted ? "down" : "up", st);
++					sweet_hid_key(0, pwr_posted);
++				}
++			}
++		}
 +		uint32_t head = mb->head;
 +		__asm__ volatile ("dmb ld" ::: "memory");
 +		if (head - tail > A21S_MBOX_EVENTS) {
@@ -2205,6 +4018,9 @@ index cc08d33..e81ae6e 100644
 +			struct a21s_mbox_event e = mb->ev[tail % A21S_MBOX_EVENTS];
 +			tail++;
 +			if (e.type >= 1 && e.type <= 3 && e.finger < ST_FINGERS) {
++				if (blanked) {
++					continue;
++				}
 +				int down = (e.type != 3);
 +				if (down) {
 +					down_mask |= (1u << e.finger);
@@ -2216,7 +4032,11 @@ index cc08d33..e81ae6e 100644
 +				int down = (e.type == 4);
 +				if (e.finger == 1) {
 +					chord_at = down ? mach_absolute_time() : 0;
-+					sweet_hid_key(0, down); /* Power / Lock */
++#if defined(ARM64_BOARD_CONFIG_A5XELTE)
++					if (down)
++						a5xelte_power_pressed_at = mach_absolute_time();
++#endif
++					sweet_hid_key(0, down); /* Vol+ & Vol- chord also acts as Power */
 +				} else if (e.finger == 2) {
 +					sweet_hid_key(1, down); /* Vol+ */
 +				} else if (e.finger == 3) {
@@ -2267,7 +4087,7 @@ index cc08d33..e81ae6e 100644
  	    kernel_thread_start(st_script_thread, (void *)(uintptr_t)script, &thread) == KERN_SUCCESS) {
  		thread_deallocate(thread);
  	}
-@@ -1159,18 +1285,13 @@ starlte_touch_probe(void)
+@@ -1159,18 +1343,13 @@ starlte_touch_probe(void)
  	if (!on) {
  		return;
  	}
@@ -2291,10 +4111,10 @@ index cc08d33..e81ae6e 100644
  	if (kr == KERN_SUCCESS) {
  		thread_deallocate(thread);
 diff --git a/bsd/dev/starlte_usbcon.c b/bsd/dev/starlte_usbcon.c
-index 12b800f..2ad0511 100644
+index 12b800f..c016509 100644
 --- a/bsd/dev/starlte_usbcon.c
 +++ b/bsd/dev/starlte_usbcon.c
-@@ -169,7 +169,13 @@ hakios_say(const char *format, ...)
+@@ -169,7 +169,17 @@ hakios_say(const char *format, ...)
   * camera's driver, bsd/dev/hakios.exynos_camera.c, boot-arg cam_s9=6 or 7) */
  #include <sys/sysctl.h>
  SYSCTL_NODE(_kern, OID_AUTO, hakios, CTLFLAG_RW | CTLFLAG_LOCKED, NULL, "hakios (USB console only)");
@@ -2304,6 +4124,10 @@ index 12b800f..2ad0511 100644
 +void hakios_touch_post(uint32_t type, uint32_t finger, uint32_t x, uint32_t y)
 +{
 +	if (type >= 1 && type <= 3 && finger < 10) {
++		if (x > 719 || y > 1599) {
++			x = (uint32_t)(((uint64_t)x * 719) / 65535);
++			y = (uint32_t)(((uint64_t)y * 1599) / 65535);
++		}
 +		sweet_hid_touch((int)finger, type != 3, (int)x, (int)y);
 +	}
 +}
@@ -2521,7 +4345,7 @@ index c1c3929..eeb3a76 100644
  
  /*
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index b21a890..6a43e82 100644
+index b21a890..9ea9b6c 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
 @@ -2819,6 +2819,17 @@ cleanup_rosetta_fp:
@@ -2542,7 +4366,7 @@ index b21a890..6a43e82 100644
  
  	/*
  	 * mark as execed
-@@ -6848,6 +6859,22 @@ sweet_exec_inject_init(void)
+@@ -6848,6 +6859,20 @@ sweet_exec_inject_init(void)
  }
  STARTUP(TUNABLES, STARTUP_RANK_MIDDLE, sweet_exec_inject_init);
  
@@ -2552,10 +4376,8 @@ index b21a890..6a43e82 100644
 +	bool has_app = false;
 +	for (const char *s = path; *s != 0; s++) {
 +		if (s[0] == '.' && s[1] == 'a' && s[2] == 'p' && s[3] == 'p') {
-+			if (s[4] == '/') {
++			if (s[4] == '/' || (s[4] == 'e' && s[5] == 'x' && s[6] == '/')) {
 +				has_app = true;
-+			} else if (s[4] == 'e' && s[5] == 'x' && s[6] == '/') {
-+				return false;
 +			}
 +		}
 +	}
@@ -2565,18 +4387,22 @@ index b21a890..6a43e82 100644
  static bool
  sweet_exec_inject_env(struct image_params *imgp, char *env, size_t size)
  {
-@@ -6884,7 +6911,9 @@ sweet_exec_inject_env(struct image_params *imgp, char *env, size_t size)
+@@ -6884,7 +6909,13 @@ sweet_exec_inject_env(struct image_params *imgp, char *env, size_t size)
  			while (*p != 0 && *p != ' ' && *p != ';') {
  				p++;
  			}
 -			if ((size_t)(p - word) == namelen && namelen != 0 && strncmp(word, name, namelen) == 0) {
 +			size_t wlen = (size_t)(p - word);
 +			if ((wlen == namelen && namelen != 0 && strncmp(word, name, namelen) == 0) ||
++			    (wlen == 3 && strncmp(word, "@sb", 3) == 0 && strcmp(name, "SpringBoard") == 0) ||
++			    (wlen == 3 && strncmp(word, "@rs", 3) == 0 &&
++			     (strcmp(name, "SBRendererService") == 0 || strcmp(name, "chronod") == 0)) ||
++			    (wlen == 3 && strncmp(word, "@wk", 3) == 0 && strncmp(name, "com.apple.WebKit", 16) == 0) ||
 +			    (wlen == 5 && strncmp(word, "@apps", 5) == 0 && sweet_path_is_app(path))) {
  				matched = true;
  			}
  		}
-@@ -7079,6 +7108,37 @@ exec_extract_strings(struct image_params *imgp)
+@@ -7079,6 +7110,37 @@ exec_extract_strings(struct image_params *imgp)
  	}
  
  #if defined(ARM64_BOARD_CONFIG_SWEET) || defined(ARM64_BOARD_CONFIG_A5XELTE)
@@ -2614,23 +4440,73 @@ index b21a890..6a43e82 100644
  	/* one more variable for the programs that get a library inserted (sweet_exec_inject_env) */
  	if (sweet_exec_inject_env(imgp, inject_env, sizeof(inject_env))) {
  		error = exec_add_user_string(imgp, CAST_USER_ADDR_T(inject_env), UIO_SYSSPACE, TRUE);
+diff --git a/bsd/kern/kern_memorystatus.c b/bsd/kern/kern_memorystatus.c
+index 56ed496..2dab538 100644
+--- a/bsd/kern/kern_memorystatus.c
++++ b/bsd/kern/kern_memorystatus.c
+@@ -3291,6 +3291,12 @@ memstat_set_memlimits_locked(proc_t p, int32_t active_limit,
+ 				inactive_limit = MIN(inactive_limit * sweet_memscale, 2048);
+ 			}
+ 		}
++		if (strncmp(proc_best_name(p), "com.apple.WebKit", 16) == 0) {
++			if (active_limit > 0 && active_limit < 512)
++				active_limit = 512;
++			if (inactive_limit > 0 && inactive_limit < 512)
++				inactive_limit = 512;
++		}
+ 	}
+ #endif
+ 
 diff --git a/bsd/kern/sweet_amfi.c b/bsd/kern/sweet_amfi.c
-index 7eecaca..231a2f9 100644
+index 7eecaca..2be60fe 100644
 --- a/bsd/kern/sweet_amfi.c
 +++ b/bsd/kern/sweet_amfi.c
-@@ -533,8 +533,8 @@ static const struct {
+@@ -533,8 +533,12 @@ static const struct {
  static int
  sweet_sandbox_priv_grant(kauth_cred_t cred __unused, int priv)
  {
 -	/* iOS 27 on STARLTE: SpringBoard sets kern.darkboot (PRIV_DARKBOOT) at start */
 -	if (priv == PRIV_WORK_INTERVAL || priv == PRIV_DARKBOOT) {
-+	/* iOS 27 on STARLTE: SpringBoard sets kern.darkboot (PRIV_DARKBOOT) at start; lsd needs PRIV_PROC_CPUMON_OVERRIDE */
-+	if (priv == PRIV_WORK_INTERVAL || priv == PRIV_DARKBOOT || priv == PRIV_PROC_CPUMON_OVERRIDE) {
++	/* iOS 27 on STARLTE: SpringBoard sets kern.darkboot (PRIV_DARKBOOT); lsd needs PRIV_PROC_CPUMON_OVERRIDE;
++	 * audiomxd (uid mobile) needs PRIV_GLOBAL_PROC_INFO / PRIV_AUDIO_LATENCY / PRIV_SETPRIORITY_DARWIN_ROLE / PRIV_SYSTEM_OVERRIDE
++	 * when inspecting cross-UID audio clients (mediaplaybackd, ClockAngel, SpringBoard) and scheduling HAL IO threads. */
++	if (priv == PRIV_WORK_INTERVAL || priv == PRIV_DARKBOOT || priv == PRIV_PROC_CPUMON_OVERRIDE ||
++	    priv == PRIV_GLOBAL_PROC_INFO || priv == PRIV_SYSTEM_OVERRIDE || priv == PRIV_AUDIO_LATENCY ||
++	    priv == PRIV_SETPRIORITY_DARWIN_ROLE) {
  		return 0;
  	}
  	if (sweet_priv_ent) {
+diff --git a/bsd/sys/hakios.camera.h b/bsd/sys/hakios.camera.h
+index e92e9b2..1ffff39 100644
+--- a/bsd/sys/hakios.camera.h
++++ b/bsd/sys/hakios.camera.h
+@@ -1,5 +1,6 @@
+ /*
+- * /dev/hakios-camera: the phone's wide camera for Darwin (boot-arg cam=5; drivers/camera/hakios.camera.c).
++ * /dev/hakios-camera: the phone's wide camera for Darwin (boot-arg cam=5; the kernel's drivers/camera/hakios.camera.c,
++ * whose bsd/sys/hakios.camera.h this is a copy of).
+  *
+  *   open()   the first one powers the sensor up and starts its frames (the sensor's mode: boot-arg
+  *            cam_mode, else the module file's 4000x3000 one); the last close puts everything down
+@@ -37,13 +38,15 @@ struct hakios_camera_frame {
+ 	uint32_t        frame_lines_min; /* the mode's own length: the shortest frame */
+ 	uint32_t        frame_lines_max; /* the longest frame it may be given */
+ 	uint32_t        margin;         /* exposure_lines is at most frame_lines - margin */
+-	uint32_t        sensor;         /* which: 0 the macro, 1 the wide, 2 the front, 3 the ultra-wide camera */
++	uint32_t        sensor;         /* which: 0 the macro, 1 the wide, 2 the front, 3 the ultra-wide, 4 the telephoto camera
++	                                 * (HAKIOS_CAMERA_SENSOR_TELE: Star2's S5K3M3) */
+ 	uint32_t        focus;          /* the lens's position as last set, 0 (the furthest) to 1023: HAKIOS_CAMERA_NO_FOCUS where it
+ 	                                 * has no motor (or it does not answer) */
+ 	uint32_t        reserved[5];
+ };
+ 
+ #define HAKIOS_CAMERA_NO_FOCUS 0xffffffffu
++#define HAKIOS_CAMERA_SENSOR_TELE 4u    /* the telephoto camera's number in `sensor' and HAKIOS_CAMERA_SENSOR */
+ 
+ enum {
+ 	HAKIOS_CAMERA_EXPOSURE = 1,    /* a: lines, b: gain, c: frame lines (0: the shortest that holds the exposure) */
 diff --git a/bsd/sys/hakios.exynos_abox.h b/bsd/sys/hakios.exynos_abox.h
-index d856666..36f3fbf 100644
+index d856666..294a570 100644
 --- a/bsd/sys/hakios.exynos_abox.h
 +++ b/bsd/sys/hakios.exynos_abox.h
 @@ -74,24 +74,26 @@ bool hakios_abox_headphones(bool on);
@@ -2672,7 +4548,7 @@ index d856666..36f3fbf 100644
  /* After AUD_STATUS reads on, the CAL makes SMC 0x82000410 (SMC_CMD_PREAPRE_PD_ONOFF, linux/smc.h) with (1, 0x17C10204):
   * the DTZPC restore (exynos-el3_mon.c, exynos_pd_tz_restore), before any of the block's registers is touched. */
  #define ABOX_SMC_PD_ONOFF       0x82000410u
-@@ -102,55 +104,51 @@ bool hakios_abox_headphones(bool on);
+@@ -102,55 +104,55 @@ bool hakios_abox_headphones(bool on);
   * table has M 45, P 1, S 0, K 24319: 1179.648040 MHz (abox.h AUD_PLL_RATE_HZ_FOR_48000).
   */
  #define CMU_PLL_LOCKTIME        EXYNOS_ABOX_CMU_PLL_LOCKTIME          /* [19:0]: P x 500 for a PLL with K (pll_spec.c: PLL_1031X flock_time 500) */
@@ -2735,7 +4611,10 @@ index d856666..36f3fbf 100644
 +#define CMU_QCH_BCLK1           0x3018          /* ABOX_QCH_BCLK1 */
 +#define CMU_QCH_CCLK_ASB        0x3034          /* ABOX_QCH_CCLK_ASB */
 +#define CMU_QCH_GPIO            0x3040          /* GPIO_AUD_QCH */
++#define CMU_QCH_LHM_AXI_P       0x3044          /* LHM_AXI_P_AUD_QCH */
++#define CMU_QCH_LHS_AXI_D       0x3048          /* LHS_AXI_D_AUD_QCH */
 +#define CMU_QCH_SYSMMU          0x3060          /* SYSMMU_AUD_QCH_S1 */
++#define CMU_QCH_SYSREG          0x3064          /* SYSREG_AUD_QCH */
  #define QCH_ENABLE              (1u << 0)
  #define QCH_CLOCK_REQ           (1u << 1)
  #define CMU_CONTROLLER_OPTION   0x0800          /* [29:28] kept by the CAL across power-down (aud_save) */
@@ -2751,6 +4630,7 @@ index d856666..36f3fbf 100644
 -#define SYSREG_L2_CACHE_CON     0x0328          /* only with the "share vts sram" quirk, which the S9 has not */
 -#define SYSREG_MISC_CON         0x032C          /* abox_enable() writes 1 before anything else; what bit 0 does is not said */
 +#define SYSREG_DRCG_EN          0x0104          /* BUS_COMPONENT_DRCG_EN */
++#define SYSREG_ARAM_CTRL        0x040C          /* Exynos 850 "aram mode" quirk (abox.c:77,2661): write 0 for DRAM DMA */
 +#define SYSREG_MISC_CON0        0x0600          /* abox_runtime_resume writes 1 */
 +#define SYSREG_MISC_STAT0       0x0604
 +#define SYSREG_MISC_STAT1       0x0628
@@ -2758,7 +4638,7 @@ index d856666..36f3fbf 100644
  
  /*
   * ---- GPIO_AUD, bank gpb1 (FACT: pinctrl-exynos.c exynos9810_pin_banks1, bank_type_6; the device tree's aud-i2s1-bus) -----
-@@ -205,18 +203,17 @@ bool hakios_abox_headphones(bool on);
+@@ -205,18 +207,17 @@ bool hakios_abox_headphones(bool on);
  #define ROUTE_SIFS1             2u
  #define ABOX_ROUTE_CTRL1        0x0044          /* NSRCn [4n+3:4n], SPUSM [19:16] */
  #define ABOX_ROUTE_CTRL2        0x0048          /* RSRCn [4n+3:4n]: 1..3 SIFS0..2, 8..11 NSRC0..3 */
@@ -2785,7 +4665,16 @@ index d856666..36f3fbf 100644
  #define ABOX_SPUS_CTRL2         0x0208          /* MIXP_FLUSH bit 0: written 1 before the mixer comes up and after it goes */
  #define ABOX_SPUS_CTRL3         0x020C          /* SIFS1_FLUSH 0, SIFS2_FLUSH 1, SIFM_FLUSH 2 */
  #define ABOX_SPUS_SIFS_CNT0     0x0280          /* SIFS0/1 counts: only for SIFS looped to NSRC (capture) */
-@@ -313,7 +310,8 @@ bool hakios_abox_headphones(bool on);
+@@ -292,6 +293,8 @@ bool hakios_abox_headphones(bool on);
+ #define RDMA_VOL_FACTOR         0x18
+ #define RDMA_VOL_CHANGE         0x1C
+ #define RDMA_SBACK_LIMIT        0x20
++#define RDMA_BIT_CTRL0          0x24            /* ABOX v2.3+: DST_BIT_WIDTH [1:0] = (width/8) - 1 (1 = 16-bit) */
++#define RDMA_DST_BIT_WIDTH_MASK 0x3u
+ #define RDMA_STATUS             0x30
+ #define RDMA_ENABLE             (1u << 0)
+ /*
+@@ -313,7 +316,8 @@ bool hakios_abox_headphones(bool on);
  #define RDMA_BURST_MASK         (0xFu << RDMA_BURST_SHIFT)
  #define RDMA_VOL_MASK           0xFFFFFFu
  #define RDMA_PROGRESS           (1u << 31)
@@ -2796,6 +4685,76 @@ index d856666..36f3fbf 100644
 +#define RDMA_RBUF_CNT(s)        ((s) & 0xFFFFFu)
  
  #endif /* _SYS_HAKIOS_EXYNOS_ABOX_H_ */
+diff --git a/iokit/Kernel/arm/StarbiteMali.cpp b/iokit/Kernel/arm/StarbiteMali.cpp
+index f2d31a7..9efc031 100644
+--- a/iokit/Kernel/arm/StarbiteMali.cpp
++++ b/iokit/Kernel/arm/StarbiteMali.cpp
+@@ -258,7 +258,7 @@ sbm_cap_init(void)
+ 			mb = (uint32_t)((max_mem >> 20) * 35 / 100);
+ 		}
+ 		if (!client_by_hand) {
+-			client_mb = mb / 2;
++			client_mb = (mb * 7) / 8;
+ 		}
+ 	}
+ 	sbm_cap_pages = (uint64_t)mb << 8;
+@@ -487,6 +487,22 @@ StarbiteMaliUserClient::createBO(sbm_create_bo *a)
+ 	/* whole 16 KiB pages: Mesa maps the buffer into a task with 16 KiB pages */
+ 	uint64_t bytes = ((uint64_t)a->size + 0x3fff) & ~0x3fffull;
+ 	uint32_t pages = (uint32_t)(bytes / 0x1000);
++	if (fDyingCount != 0 &&
++	    ((sbm_client_cap_pages != 0 && fBufferPages + pages > sbm_client_cap_pages) ||
++	     (sbm_cap_pages != 0 && (uint64_t)sbm_live_pages[0] + pages > sbm_cap_pages))) {
++		uint64_t seq = starlte_gpu_user_seq();
++		if (seq != 0) {
++			(void)starlte_gpu_user_wait_seq(seq, true);
++		}
++		reap();
++		if (fDyingCount != 0) {
++			uint64_t seq2 = starlte_gpu_user_seq();
++			if (seq2 != 0) {
++				(void)starlte_gpu_user_wait_seq(seq2, true);
++			}
++			reap();
++		}
++	}
+ 	if (!sbm_cap_allows(fBufferPages, pages)) {
+ 		return kIOReturnNoMemory;
+ 	}
+diff --git a/iokit/Kernel/arm/SweetBattery.cpp b/iokit/Kernel/arm/SweetBattery.cpp
+index 1b64e49..3e7eb93 100644
+--- a/iokit/Kernel/arm/SweetBattery.cpp
++++ b/iokit/Kernel/arm/SweetBattery.cpp
+@@ -18,9 +18,9 @@ extern "C" int herolte_fg_init(void);
+ extern "C" int herolte_fg_read(unsigned *percent, unsigned *mv, int *ma,
+     unsigned *rem_mah, unsigned *full_mah);
+ #if defined(ARM64_BOARD_CONFIG_STARLTE)
+-/* bsd/dev/starlte_muic.c: the MAX77705's fuel gauge, read-only (boot-arg sweetfg=1) */
++/* bsd/dev/starlte_muic.c: Galaxy A21s S2MU106 fuel gauge, read-only (boot-arg sweetfg=1) */
+ extern "C" int starlte_fg_read(unsigned *percent, unsigned *mv, int *ma, unsigned *rem_mah, unsigned *full_mah, bool *vbus);
+-#define BATTERY_DESIGN_MAH 3000u        /* SM-G960F EB-BG960ABE */
++#define BATTERY_DESIGN_MAH 5000u        /* SM-A217F EB-BA217ABY */
+ #else
+ #define BATTERY_DESIGN_MAH 3000u        /* SM-G930F EB-BG930ABE */
+ #endif
+@@ -170,7 +170,7 @@ SweetBattery::publish(unsigned percent, unsigned mv, int ma, bool external,
+ 	if (mode != fLastMode) {
+ 		IOLog("SWEET BATTERY: %s, %u%% %umV external=%d charging=%d\n",
+ #if defined(ARM64_BOARD_CONFIG_HEROLTE)
+-		    measured ? "MAX77854 fuel gauge" : "static fallback",
++		    measured ? "S2MU106 fuel gauge" : "static fallback",
+ #else
+ 		    measured ? "PM6150 / estimated SOC" : "static fallback",
+ #endif
+@@ -332,7 +332,7 @@ SweetBattery::start(IOService *provider)
+ 		bool b0;
+ 		fReal = PE_parse_boot_argn("sweetfg", &fg, sizeof(fg)) && fg != 0 &&
+ 		    starlte_fg_read(&p0, &v0, &a0, &r0, &f0, &b0) == 0;
+-		IOLog("SWEET BATTERY: sweetfg=%u: MAX77705 gauge %s\n", fg, fReal ? "read" : "not used");
++		IOLog("SWEET BATTERY: sweetfg=%u: S2MU106 gauge %s\n", fg, fReal ? "read" : "not used");
+ 	}
+ #elif defined(ARM64_BOARD_CONFIG_HEROLTE)
+ 	/* Default on; herofg=0 keeps the static fallback. */
 diff --git a/iokit/Kernel/arm/SweetCPU.cpp b/iokit/Kernel/arm/SweetCPU.cpp
 index 7a10982..8422994 100644
 --- a/iokit/Kernel/arm/SweetCPU.cpp
@@ -2880,10 +4839,61 @@ index 7a10982..8422994 100644
  #else
  	int32_t rc = sweet_psci_cpu_on(cpu->phys_id, entry, getCPUNumber());
 diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
-index 706488b..9de05b3 100644
+index 706488b..cf8cb30 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -565,18 +565,15 @@ AppleCLCD::start(IOService *provider)
+@@ -37,6 +37,7 @@
+ #include "SweetSurface.h"
+ 
+ extern "C" int sweet_console_muted;     /* osfmk/console/serial_console.c */
++extern "C" int hakios_s6e3ha8_power(bool on);   /* bsd/dev/hakios.s6e3ha8.c */
+ #if defined(ARM64_BOARD_CONFIG_A5XELTE)
+ extern "C" uint64_t a5xelte_power_pressed_at;   /* bsd/dev/a5xelte_keys.c */
+ #endif
+@@ -230,6 +231,7 @@ extern "C" bool sweet_fb_last_surface(uint64_t *pages, unsigned max_pages, unsig
+ extern "C" int starlte_gpu_present_ready(void);
+ extern "C" uint64_t starlte_gpu_user_seq(void);
+ extern "C" int starlte_gpu_user_wait_seq(uint64_t seq, bool block);
++extern "C" int starlte_gpu_user_wait_seq_for(uint64_t seq, uint64_t timeout_ns, uint64_t *done);
+ #endif
+ extern "C" int herolte_gpu_present_slot(uint32_t id, uint64_t first_pa);
+ extern "C" int herolte_gpu_present_map(uint32_t id, const uint64_t *pages, unsigned n);
+@@ -346,6 +348,13 @@ static int sweet_fb_relbuf;
+  * replaced one is). The cost: a frame done just after a tick waits up to a refresh to be shown.
+  */
+ static uint32_t sweet_fb_nowait, sweet_fb_nowait_deferred, sweet_fb_nowait_dropped;
++extern "C" uint32_t sweet_fb_wait_us;
++extern "C" uint32_t sweet_fb_swapwait;
++#define SWEET_FB_DEFER_REL_MAX 8
++static struct {
++	uint32_t id;
++	uint64_t seq;
++} sweet_fb_defer_rel[SWEET_FB_DEFER_REL_MAX];
+ #endif
+ static uint32_t sweet_fb_relbuf_sent;
+ /*
+@@ -422,6 +431,9 @@ public:
+ 	uint8_t       fPending[SWEET_FB_SWAP_REC_MAX];      /* latest swap, not yet shown */
+ 	uint64_t      fPendingSeq;                          /* the last GPU chain queued when it came (STARLTE, sweetspeed&262144) */
+ 	bool          fDirty;
++	uint8_t       fReady[SWEET_FB_SWAP_REC_MAX];        /* older swap preserved when a newer swap arrives in flight */
++	uint64_t      fReadySeq;
++	bool          fHasReady;
+ 	uint32_t      fFlushTicks;    /* vsync ticks between panel copies */
+ #if defined(ARM64_BOARD_CONFIG_A5XELTE)
+ 	bool          fPerfLog;       /* A5-only copy timing; never on the donor */
+@@ -440,6 +452,10 @@ public:
+ 	void removeClient(IOMobileFramebufferUserClient *client);
+ 	void swap(const uint8_t *rec, uint32_t size);
+ 	void relbuf(uint32_t swapId);
++#if defined(ARM64_BOARD_CONFIG_STARLTE)
++	void deferOrRelbuf(uint32_t swapId, uint64_t seq);
++	void drainDeferredRelbuf(void);
++#endif
+ 	uint64_t present(const uint8_t *rec);
+ 	void sweetSaveUnderRect(int32_t dx, int32_t dy, int32_t w, int32_t h);
+ 	void sweetSaveUnder(bool save);
+@@ -565,18 +581,15 @@ AppleCLCD::start(IOService *provider)
  	 * of its own, and when it was the panel's top-left part every other
  	 * frame landed on the panel unscaled (iPadOS 18 boot52: the doubled
  	 * band above the scaled picture). */
@@ -2908,16 +4918,322 @@ index 706488b..9de05b3 100644
  	}
  	fWorkLoop = IOWorkLoop::workLoop();
  	sweet_fb_scan_base = fPixels;
-@@ -685,7 +682,7 @@ AppleCLCD::start(IOService *provider)
+@@ -636,10 +649,16 @@ AppleCLCD::start(IOService *provider)
+ 		}
+ 	}
+ 	if (sweet_fb_cav) {
++		uint32_t target_hz = 68;
++		PE_parse_boot_argn("sweetfb_target_hz", &target_hz, sizeof(target_hz));
++		if (target_hz < 30 || target_hz > 120) {
++			target_hz = 68;
++		}
++		uint64_t step_ns = (1000000000ULL + target_hz / 2) / target_hz;
+ 		uint64_t step = 0;
+-		nanoseconds_to_absolutetime(16666667ULL, &step);
++		nanoseconds_to_absolutetime(step_ns, &step);
+ 		OSDictionary *refresh = OSDictionary::withCapacity(2);
+-		OSNumber *interval = OSNumber::withNumber((4294967296ULL + 30) / 60, 32);  /* 1/60 s, 2^-32 s units */
++		OSNumber *interval = OSNumber::withNumber((4294967296ULL + target_hz / 2) / target_hz, 32);  /* 1/target_hz s, 2^-32 s units */
+ 		OSNumber *ticks = OSNumber::withNumber(step, 32);
+ 		if (refresh != NULL && interval != NULL && ticks != NULL) {
+ 			refresh->setObject("displayMinRefreshInterval", interval);
+@@ -649,7 +668,7 @@ AppleCLCD::start(IOService *provider)
+ 		OSSafeReleaseNULL(interval);
+ 		OSSafeReleaseNULL(ticks);
+ 		OSSafeReleaseNULL(refresh);
+-		IOLog("SWEET FB CAV: sweetfb_cav=1: IOMFBDisplayRefresh published (step %llu ticks), rate log on\n", step);
++		IOLog("SWEET FB CAV: sweetfb_cav=1: IOMFBDisplayRefresh published (%u Hz, step %llu ticks), rate log on\n", target_hz, step);
+ 	}
+ 	{
+ 		/* with async GPU submits (sweetspeed&64) the GPU present waits for the app's chain
+@@ -685,7 +704,10 @@ AppleCLCD::start(IOService *provider)
  	}
  #if defined(ARM64_BOARD_CONFIG_STARLTE)
  	sweet_fb_sbx = sweet_speed_flags();
 -	hakios_s6e3ha8_init();
-+	/* Exynos 850 uses HX83112A DSI LCD, not S9's S6E3HA8 (which causes an SError on 0x14870000). */
++	/* Exynos 850 (Galaxy A21s) TI LM36274 I2C1 backlight (replaces S9 S6E3HA8 DSIM). */
++	if ((sweet_fb_sbx & 512) != 0) {
++		hakios_s6e3ha8_init();
++	}
  #endif
  	registerService();
  	IOLog("SWEET FB: AppleCLCD %ux%u stride %u at 0x%llx, default surface %u, presented as %ux%u\n",
-@@ -1133,6 +1130,17 @@ sweet_fb_copy_band(const struct sweet_fb_copy_job *job, uint32_t band, uint32_t
+@@ -778,7 +800,7 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ 		sender->setTimeoutUS(SWEET_FB_VSYNC_US);
+ 		return;
+ 	}
+-	bool flush = fb->fDirty && (count % fb->fFlushTicks) == 0;
++	bool flush = (fb->fDirty || fb->fHasReady) && (count % fb->fFlushTicks) == 0;
+ #if defined(ARM64_BOARD_CONFIG_STARLTE)
+ 	if (sweet_fb_trace && !sweet_fb_tr_dumped) {
+ 		sweet_fb_trace_event('T', starlte_gpu_user_pending());
+@@ -825,16 +847,75 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ #endif
+ 	uint8_t *rec = NULL;
+ 	uint64_t recSeq = 0;
++	uint32_t staleId = 0;
++	uint64_t staleSeq = 0;
++	bool tookReady = false;
+ 	if (flush) {
+ 		rec = (uint8_t *)IOMallocData(SWEET_FB_SWAP_REC_MAX);
+ 		if (rec != NULL) {
+-			memcpy(rec, fb->fPending, SWEET_FB_SWAP_REC_MAX);
+-			recSeq = fb->fPendingSeq;
+-			fb->fDirty = false;
++#if defined(ARM64_BOARD_CONFIG_STARLTE)
++			if (sweet_fb_nowait) {
++				bool pendDone = fb->fDirty &&
++				    (fb->fPendingSeq == 0 || starlte_gpu_user_wait_seq(fb->fPendingSeq, false) == 0);
++				bool rdyDone = fb->fHasReady &&
++				    (fb->fReadySeq == 0 || starlte_gpu_user_wait_seq(fb->fReadySeq, false) == 0);
++				if (pendDone) {
++					memcpy(rec, fb->fPending, SWEET_FB_SWAP_REC_MAX);
++					recSeq = 0;
++					fb->fDirty = false;
++					if (fb->fHasReady) {
++						staleId = sweet_fb_swap_id(fb->fReady);
++						staleSeq = fb->fReadySeq;
++						fb->fHasReady = false;
++						fb->fReadySeq = 0;
++					}
++				} else if (rdyDone) {
++					/* Present completed Frame N-1 immediately (0 us wait) while Frame N keeps rendering in fPending! */
++					memcpy(rec, fb->fReady, SWEET_FB_SWAP_REC_MAX);
++					recSeq = 0;
++					fb->fHasReady = false;
++					fb->fReadySeq = 0;
++					tookReady = true;
++				} else if (fb->fHasReady) {
++					/* Both still running: wait briefly on older Frame N-1 (finishes soonest) */
++					memcpy(rec, fb->fReady, SWEET_FB_SWAP_REC_MAX);
++					recSeq = fb->fReadySeq;
++					fb->fHasReady = false;
++					fb->fReadySeq = 0;
++					tookReady = true;
++				} else if (fb->fDirty) {
++					memcpy(rec, fb->fPending, SWEET_FB_SWAP_REC_MAX);
++					recSeq = fb->fPendingSeq;
++					fb->fDirty = false;
++				} else {
++					IOFreeData(rec, SWEET_FB_SWAP_REC_MAX);
++					rec = NULL;
++				}
++			} else
++#endif
++			if (fb->fDirty) {
++				memcpy(rec, fb->fPending, SWEET_FB_SWAP_REC_MAX);
++				recSeq = fb->fPendingSeq;
++				fb->fDirty = false;
++			} else if (fb->fHasReady) {
++				memcpy(rec, fb->fReady, SWEET_FB_SWAP_REC_MAX);
++				recSeq = fb->fReadySeq;
++				fb->fHasReady = false;
++				fb->fReadySeq = 0;
++			} else {
++				IOFreeData(rec, SWEET_FB_SWAP_REC_MAX);
++				rec = NULL;
++			}
+ 		}
+ 	}
+ 	IOLockUnlock(fb->fLock);
+ #if defined(ARM64_BOARD_CONFIG_STARLTE)
++	if (sweet_fb_relbuf) {
++		fb->drainDeferredRelbuf();
++		if (staleId != 0) {
++			fb->deferOrRelbuf(staleId, staleSeq);
++		}
++	}
+ 	{
+ 		/* kern.hakios.sweetfb_dpp: off at the next tick; a write of 1 lets a DPP that gave itself up try again */
+ 		uint32_t rearm = __atomic_load_n(&sweet_fb_dpp_rearm, __ATOMIC_ACQUIRE);
+@@ -848,24 +929,50 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ 			fb->dppLeave("switched off (kern.hakios.sweetfb_dpp=0)", true, SWEET_FB_DPP_LEAVE_OFF);
+ 		}
+ 	}
+-	if (rec != NULL && recSeq != 0 && sweet_fb_nowait && starlte_gpu_user_wait_seq(recSeq, false) != 0) {
+-		/* sweetfb_nowait: its chains are not done; back to pending unless a newer frame came in meanwhile (see above) */
+-		IOLockLock(fb->fLock);
+-		bool newer = fb->fDirty;
+-		if (!newer) {
+-			fb->fDirty = true;              /* (fPending is still this frame: nothing has been recorded since) */
+-		}
+-		IOLockUnlock(fb->fLock);
+-		if (newer) {
+-			sweet_fb_nowait_dropped++;
+-			if (sweet_fb_relbuf) {
+-				fb->relbuf(sweet_fb_swap_id(rec));
+-			}
++	if (rec != NULL && recSeq != 0 && sweet_fb_nowait) {
++		uint64_t gpu_done = 0;
++		uint64_t wait_ns = (uint64_t)__atomic_load_n(&sweet_fb_wait_us, __ATOMIC_RELAXED) * NSEC_PER_USEC;
++		if ((wait_ns == 0 ? starlte_gpu_user_wait_seq(recSeq, false)
++		                  : starlte_gpu_user_wait_seq_for(recSeq, wait_ns, &gpu_done)) == 0) {
++			recSeq = 0;
+ 		} else {
+-			sweet_fb_nowait_deferred++;
++			/* Still running after budget: put back into its slot for the next tick without dropping. */
++			uint32_t droppedId = 0;
++			uint64_t droppedSeq = recSeq;
++			IOLockLock(fb->fLock);
++			if (tookReady) {
++				if (!fb->fHasReady) {
++					memcpy(fb->fReady, rec, SWEET_FB_SWAP_REC_MAX);
++					fb->fReadySeq = recSeq;
++					fb->fHasReady = true;
++				} else {
++					droppedId = sweet_fb_swap_id(rec);
++				}
++			} else {
++				if (!fb->fDirty) {
++					memcpy(fb->fPending, rec, SWEET_FB_SWAP_REC_MAX);
++					fb->fPendingSeq = recSeq;
++					fb->fDirty = true;
++				} else if (!fb->fHasReady) {
++					memcpy(fb->fReady, rec, SWEET_FB_SWAP_REC_MAX);
++					fb->fReadySeq = recSeq;
++					fb->fHasReady = true;
++				} else {
++					droppedId = sweet_fb_swap_id(rec);
++				}
++			}
++			IOLockUnlock(fb->fLock);
++			if (droppedId != 0) {
++				sweet_fb_nowait_dropped++;
++				if (sweet_fb_relbuf) {
++					fb->deferOrRelbuf(droppedId, droppedSeq);
++				}
++			} else {
++				sweet_fb_nowait_deferred++;
++			}
++			IOFreeData(rec, SWEET_FB_SWAP_REC_MAX);
++			rec = NULL;
+ 		}
+-		IOFreeData(rec, SWEET_FB_SWAP_REC_MAX);
+-		rec = NULL;
+ 	}
+ 	if (rec != NULL) {
+ 		sweet_fb_trace_event('F', sweet_fb_swap_id(rec));
+@@ -927,13 +1034,11 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ 			absolutetime_to_nanoseconds(mach_absolute_time() - before, &ns);
+ 			fb->fPerfFrames++;
+ 			{
+-				/* sweetspeed&16384: vsync ticks between presented frames (1 = 60 fps, 2 = one tick missed, 7+ = idle) */
++				/* vsync ticks between presented frames (1 = 60 fps, 2 = one tick missed, 7+ = idle) */
+ 				static uint64_t last_tick;
+ 				uint64_t gap = count - last_tick;
+ 				last_tick = count;
+-				if ((sweet_fb_sbx & 16384) != 0) {
+-					sweet_fb_gaps[gap <= 1 ? 0 : gap == 2 ? 1 : gap == 3 ? 2 : gap <= 6 ? 3 : 4]++;
+-				}
++				sweet_fb_gaps[gap <= 1 ? 0 : gap == 2 ? 1 : gap == 3 ? 2 : gap <= 6 ? 3 : gap >= 7 ? 4 : 4]++;
+ 			}
+ 			fb->fPerfBytes += bytes;
+ 			fb->fPerfNS += ns;
+@@ -959,17 +1064,15 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ 			    fb->fPerfFrames, elapsedNS / 1000000, fpsTenths / 10,
+ 			    fpsTenths % 10, fb->fPerfBytes,
+ 			    fb->fPerfNS / fb->fPerfFrames / 1000, fb->fPerfMaxNS / 1000);
+-			if ((sweet_fb_sbx & 16384) != 0) {
+-				IOLog("A5XELTE FB gaps: 1:%u 2:%u 3:%u 4-6:%u 7+:%u\n", sweet_fb_gaps[0], sweet_fb_gaps[1], sweet_fb_gaps[2],
+-				    sweet_fb_gaps[3], sweet_fb_gaps[4]);
++			IOLog("A5XELTE FB gaps: 1:%u 2:%u 3:%u 4-6:%u 7+:%u\n", sweet_fb_gaps[0], sweet_fb_gaps[1], sweet_fb_gaps[2],
++			    sweet_fb_gaps[3], sweet_fb_gaps[4]);
+ #if defined(ARM64_BOARD_CONFIG_STARLTE)
+-				if (sweet_fb_nowait) {
+-					IOLog("A5XELTE FB nowait: ticks that left a frame for a later one (its chains not done) %u, frames a "
+-					    "newer one replaced meanwhile %u\n", sweet_fb_nowait_deferred, sweet_fb_nowait_dropped);
+-					sweet_fb_nowait_deferred = sweet_fb_nowait_dropped = 0;
+-				}
+-#endif
++			if (sweet_fb_nowait) {
++				IOLog("A5XELTE FB nowait: ticks that left a frame for a later one (its chains not done) %u, frames a "
++				    "newer one replaced meanwhile %u\n", sweet_fb_nowait_deferred, sweet_fb_nowait_dropped);
++				sweet_fb_nowait_deferred = sweet_fb_nowait_dropped = 0;
+ 			}
++#endif
+ #if defined(ARM64_BOARD_CONFIG_STARLTE)
+ 			if (sweet_fb_dpp_want || sweet_fb_dp.tried) {
+ 				/* sweetfb_dpp: which way the frames went, the flips, the waits for the flip before, and SwapWait */
+@@ -1035,7 +1138,12 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ 		static uint64_t interval, next;
+ 		uint64_t t = mach_absolute_time();
+ 		if (interval == 0) {
+-			nanoseconds_to_absolutetime(16666667ULL, &interval);
++			uint32_t target_hz = 68;
++			PE_parse_boot_argn("sweetfb_target_hz", &target_hz, sizeof(target_hz));
++			if (target_hz < 30 || target_hz > 120) {
++				target_hz = 68;
++			}
++			nanoseconds_to_absolutetime((1000000000ULL + target_hz / 2) / target_hz, &interval);
+ 		}
+ 		next = next == 0 ? t + interval : next + interval;
+ 		if (next <= t + interval / 8) {
+@@ -1063,6 +1171,64 @@ AppleCLCD::relbuf(uint32_t swapId)
+ 	}
+ }
+ 
++#if defined(ARM64_BOARD_CONFIG_STARLTE)
++void
++AppleCLCD::drainDeferredRelbuf(void)
++{
++	uint32_t ready[SWEET_FB_DEFER_REL_MAX];
++	unsigned n = 0;
++	IOLockLock(fLock);
++	for (unsigned i = 0; i < SWEET_FB_DEFER_REL_MAX; i++) {
++		if (sweet_fb_defer_rel[i].id != 0 &&
++		    (sweet_fb_defer_rel[i].seq == 0 || starlte_gpu_user_wait_seq(sweet_fb_defer_rel[i].seq, false) == 0)) {
++			ready[n++] = sweet_fb_defer_rel[i].id;
++			sweet_fb_defer_rel[i].id = 0;
++			sweet_fb_defer_rel[i].seq = 0;
++		}
++	}
++	IOLockUnlock(fLock);
++	for (unsigned i = 0; i < n; i++) {
++		relbuf(ready[i]);
++	}
++}
++
++void
++AppleCLCD::deferOrRelbuf(uint32_t swapId, uint64_t seq)
++{
++	if (swapId == 0) {
++		return;
++	}
++	if (seq == 0 || starlte_gpu_user_wait_seq(seq, false) == 0) {
++		relbuf(swapId);
++		return;
++	}
++	uint32_t evictId = 0;
++	uint64_t evictSeq = 0;
++	IOLockLock(fLock);
++	unsigned slot = SWEET_FB_DEFER_REL_MAX;
++	for (unsigned i = 0; i < SWEET_FB_DEFER_REL_MAX; i++) {
++		if (sweet_fb_defer_rel[i].id == 0) {
++			slot = i;
++			break;
++		}
++	}
++	if (slot == SWEET_FB_DEFER_REL_MAX) {
++		evictId = sweet_fb_defer_rel[0].id;
++		evictSeq = sweet_fb_defer_rel[0].seq;
++		slot = 0;
++	}
++	sweet_fb_defer_rel[slot].id = swapId;
++	sweet_fb_defer_rel[slot].seq = seq;
++	IOLockUnlock(fLock);
++	if (evictId != 0) {
++		if (evictSeq != 0) {
++			(void)starlte_gpu_user_wait_seq(evictSeq, true);
++		}
++		relbuf(evictId);
++	}
++}
++#endif
++
+ void
+ AppleCLCD::addClient(IOMobileFramebufferUserClient *client)
+ {
+@@ -1133,6 +1299,17 @@ sweet_fb_copy_band(const struct sweet_fb_copy_job *job, uint32_t band, uint32_t
  {
  	int32_t first = (int32_t)((int64_t)job->rows * band / bands);
  	int32_t last = (int32_t)((int64_t)job->rows * (band + 1) / bands);
@@ -2935,7 +5251,66 @@ index 706488b..9de05b3 100644
  	for (int32_t y = first; y < last; y++) {
  		memcpy((void *)(job->dst + (uint64_t)y * job->dstStride),
  		    (const void *)(job->src + (uint64_t)y * job->srcStride), job->rowBytes);
-@@ -1579,8 +1587,7 @@ AppleCLCD::present(const uint8_t *rec)
+@@ -1248,7 +1425,7 @@ AppleCLCD::swap(const uint8_t *rec, uint32_t size)
+ 	if (sweet_fb_prof) {
+ 		(void)__atomic_add_fetch(&sweet_fb_pf_inswap, 1, __ATOMIC_RELAXED);
+ 	}
+-	if (prev != 0 && prev != seq) {
++	if (__atomic_load_n(&sweet_fb_swapwait, __ATOMIC_RELAXED) != 0 && prev != 0 && prev != seq) {
+ 		(void)starlte_gpu_user_wait_seq(prev, true);
+ 	}
+ 	if (sweet_fb_prof) {
+@@ -1290,14 +1467,48 @@ AppleCLCD::swap(const uint8_t *rec, uint32_t size)
+ 	}
+ #endif
+ 	IOLockLock(fLock);
+-	uint32_t replaced = fDirty ? sweet_fb_swap_id(fPending) : 0;
++	uint32_t replaced = 0;
++	uint64_t replacedSeq = 0;
++	if (fDirty) {
++#if defined(ARM64_BOARD_CONFIG_STARLTE)
++		bool pendingDone = (fPendingSeq == 0 || starlte_gpu_user_wait_seq(fPendingSeq, false) == 0);
++#else
++		bool pendingDone = true;
++#endif
++		if (!fHasReady || pendingDone) {
++			/* Always preserve the older swap in fReady when empty (even if still rendering on GPU:
++			 * its chains precede the new swap's and will finish first for the upcoming vsync tick!). */
++			if (fHasReady) {
++				replaced = sweet_fb_swap_id(fReady);
++				replacedSeq = fReadySeq;
++			}
++			memcpy(fReady, fPending, SWEET_FB_SWAP_REC_MAX);
++			fReadySeq = pendingDone ? 0 : fPendingSeq;
++			fHasReady = true;
++		} else {
++			/* Both fReady and fPending occupied and fPending still in flight: keep older fReady for imminent vsync */
++			replaced = sweet_fb_swap_id(fPending);
++#if defined(ARM64_BOARD_CONFIG_STARLTE)
++			replacedSeq = fPendingSeq;
++#endif
++		}
++	}
+ 	memcpy(fPending, rec, SWEET_FB_SWAP_REC_MAX);
+ 	fPendingSeq = seq;
+ 	fDirty = true;
+ 	IOLockUnlock(fLock);
++#if defined(ARM64_BOARD_CONFIG_STARLTE)
++	if (sweet_fb_relbuf) {
++		drainDeferredRelbuf();
++		if (replaced != 0) {
++			deferOrRelbuf(replaced, replacedSeq);
++		}
++	}
++#else
+ 	if (sweet_fb_relbuf && replaced != 0) {
+ 		relbuf(replaced);
+ 	}
++#endif
+ #if defined(ARM64_BOARD_CONFIG_HEROLTE) || defined(ARM64_BOARD_CONFIG_STARLTE)
+ 	/* Raw record of the first swaps: offset=value of every non-zero word
+ 	 * (STARLTE: iPadOS 18's record is 0x514 bytes with a new layout). */
+@@ -1579,8 +1790,7 @@ AppleCLCD::present(const uint8_t *rec)
  			    s ? s->pixelFormat : 0, s ? s->bytesPerRow : 0, sx, sy, get32(a, 8),
  			    get32(a, 12), dx, dy, w, h);
  		}
@@ -2945,10 +5320,52 @@ index 706488b..9de05b3 100644
  			continue;
  		}
  		uintptr_t src = s->kernelAddress();
+@@ -2340,27 +2550,32 @@ IOMobileFramebufferUserClient::externalMethod(uint32_t selector, IOExternalMetho
+ #if defined(ARM64_BOARD_CONFIG_A5XELTE)
+ 			int keep_on = 0;
+ 			if (off && PE_parse_boot_argn("a5fb_keep_on", &keep_on, sizeof(keep_on)) && keep_on) {
+-				/* backboardd also asks for off on its own (right after the
+-				 * first swap, idle); only a Power press just before is the
+-				 * user locking the phone (bsd/dev/a5xelte_keys.c). */
++				uint64_t now_abs = mach_absolute_time(), up_ns = 0;
++				absolutetime_to_nanoseconds(now_abs, &up_ns);
+ 				uint64_t pressed = a5xelte_power_pressed_at, since_ns = UINT64_MAX;
+-				if (pressed) {
+-					absolutetime_to_nanoseconds(mach_absolute_time() - pressed, &since_ns);
++				if (pressed && now_abs >= pressed) {
++					absolutetime_to_nanoseconds(now_abs - pressed, &since_ns);
+ 				}
+-				if (since_ns > 3 * NSEC_PER_SEC) {
+-					IOLog("A5XELTE FB: display-off request ignored (a5fb_keep_on)\n");
++				if (up_ns < 25ULL * NSEC_PER_SEC && since_ns > 3ULL * NSEC_PER_SEC) {
++					IOLog("A5XELTE FB: early display-off request ignored (a5fb_keep_on, up=%llu ms)\n",
++					    up_ns / 1000000ULL);
+ 					break;
+ 				}
+-				IOLog("A5XELTE FB: display-off after Power press\n");
++				IOLog("A5XELTE FB: display-off accepted (up=%llu ms)\n", up_ns / 1000000ULL);
+ 			}
+ #endif
++			bool changed = false;
+ 			IOLockLock(fFB->fLock);
+ 			if (off != fFB->fPowerOff) {
+ 				fFB->fPowerOff = off;
+ 				fFB->fFadeStep = 0;
+ 				fFB->fDirty = true;     /* on: redraw the latest frame */
++				changed = true;
+ 			}
+ 			IOLockUnlock(fFB->fLock);
++			if (changed || !off) {
++				(void)hakios_s6e3ha8_power(!off);
++			}
+ 			IOLog("SWEET FB: display %s\n", off ? "off" : "on");
+ 		}
+ 		break;
 diff --git a/iokit/Kernel/arm/hid/SweetHID.cpp b/iokit/Kernel/arm/hid/SweetHID.cpp
+index 35091fa..d9740af 100644
 --- a/iokit/Kernel/arm/hid/SweetHID.cpp
 +++ b/iokit/Kernel/arm/hid/SweetHID.cpp
-@@ -357,7 +357,7 @@
+@@ -357,7 +357,7 @@ OSDefineMetaClassAndStructors(SweetHIDButtons, IOHIDEventService);
   * (_UIEventHIDTouchEdgeTypeForHIDEvent); without it there is no home or
   * app-switcher gesture.
   */
@@ -2957,7 +5374,20 @@ diff --git a/iokit/Kernel/arm/hid/SweetHID.cpp b/iokit/Kernel/arm/hid/SweetHID.c
  class SweetHIDTouch : public IOHIDEventService {
  	OSDeclareDefaultStructors(SweetHIDTouch);
  public:
-@@ -490,24 +490,21 @@
+@@ -420,9 +420,11 @@ SweetHIDButtons::start(IOService *provider)
+ void
+ SweetHIDButtons::key(UInt32 usage, bool down)
+ {
+-	IOHIDEvent *event = IOHIDEvent::keyboardEvent(mach_absolute_time(), kHIDPage_Consumer, usage, down);
++	IOHIDEvent *event = IOHIDEvent::keyboardEvent(mach_absolute_time(), kHIDPage_Consumer, usage, down,
++	    kIOHIDEventOptionIsBuiltIn);
+ 
+ 	if (event) {
++		event->setIntegerValue(kIOHIDEventFieldIsBuiltIn, 1);
+ 		IOLog("SWEET HID: key 0x%x %s (%u clients)\n", (unsigned)usage, down ? "down" : "up",
+ 		    _clients ? _clients->getCount() : 0);
+ 		dispatchEvent(event);
+@@ -490,24 +492,21 @@ SweetHIDTouch::start(IOService *provider)
  	int native = 0;
  	PE_parse_boot_argn("sweetfb_native", &native, sizeof(native));
  #if defined(ARM64_BOARD_CONFIG_STARLTE)
@@ -2992,7 +5422,7 @@ diff --git a/iokit/Kernel/arm/hid/SweetHID.cpp b/iokit/Kernel/arm/hid/SweetHID.c
  		}
  	}
  #elif defined(ARM64_BOARD_CONFIG_HEROLTE)
-@@ -546,8 +543,8 @@
+@@ -546,8 +545,8 @@ SweetHIDTouch::start(IOService *provider)
  	/* The digitizer covers the main display (backboardd maps it 1:1). */
  	setProperty("DisplayIntegrated", kOSBooleanTrue);
  #if defined(ARM64_BOARD_CONFIG_STARLTE)
@@ -3003,7 +5433,7 @@ diff --git a/iokit/Kernel/arm/hid/SweetHID.cpp b/iokit/Kernel/arm/hid/SweetHID.c
  #elif defined(ARM64_BOARD_CONFIG_HEROLTE)
  	setProperty("SurfaceWidth", (unsigned long long)(64 << 16), 32);	/* mm, 16.16 */
  	setProperty("SurfaceHeight", (unsigned long long)(113 << 16), 32);
-@@ -614,7 +611,8 @@
+@@ -614,7 +613,8 @@ SweetHIDTouch::start(IOService *provider)
  		IOLog("SWEET HID: touch registered as an absolute pointer (macOS): %dx%d panel, %dx%d shown strip at %d,%d; "
  		    "scroll %d px/line\n", fPanelW, fPanelH, fLogicalW, fLogicalH, -fOffX, -fOffY, fScrollStep);
  	} else {
@@ -3013,7 +5443,7 @@ diff --git a/iokit/Kernel/arm/hid/SweetHID.cpp b/iokit/Kernel/arm/hid/SweetHID.c
  	}
  	return true;
  }
-@@ -1124,6 +1122,8 @@
+@@ -1124,6 +1124,8 @@ SweetHIDTouch::touch(int finger, bool down, int x, int y)
  	collection->release();
  }
  
@@ -3022,7 +5452,7 @@ diff --git a/iokit/Kernel/arm/hid/SweetHID.cpp b/iokit/Kernel/arm/hid/SweetHID.c
  /* key: 0 power (side button), 1 volume up, 2 volume down, 3 home */
  extern "C" void
  sweet_hid_key(int key, int down)
-@@ -1133,6 +1133,9 @@
+@@ -1133,6 +1135,9 @@ sweet_hid_key(int key, int down)
  		kHIDUsage_Csmr_VolumeDecrement, kHIDUsage_Csmr_Menu,
  	};
  
@@ -3033,10 +5463,10 @@ diff --git a/iokit/Kernel/arm/hid/SweetHID.cpp b/iokit/Kernel/arm/hid/SweetHID.c
  		gSweetButtons->key(usages[key], down != 0);
  	}
 diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
-index d1bbd4b..52cb72c 100644
+index d1bbd4b..1bd268b 100644
 --- a/iokit/bsddev/IOKitBSDInit.cpp
 +++ b/iokit/bsddev/IOKitBSDInit.cpp
-@@ -803,63 +803,31 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+@@ -803,63 +803,33 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
  #if defined(ARM64_BOARD_CONFIG_A5XELTE) || defined(ARM64_BOARD_CONFIG_SWEET)
  
  #if defined(ARM64_BOARD_CONFIG_STARLTE)
@@ -3100,6 +5530,7 @@ index d1bbd4b..52cb72c 100644
 -		/* Mali-G72 read-only probe (bsd/dev/starlte_gpu.c), boot-arg stargpu=0 off. */
 -		extern void starlte_gpu_probe(void);
 +		extern void hakios_shannon_init(void);
++		extern void hakios_a21s_camera_init(void);
 +		extern void starlte_wifi_init(void);
 +
 +		starlte_brand_banner(true);
@@ -3114,6 +5545,7 @@ index d1bbd4b..52cb72c 100644
 +		hakios_max98512_init();
 +		hakios_exynos_abox_init();
 +		hakios_shannon_init();
++		hakios_a21s_camera_init();
 +		a21s_logdump_sync("IOKIT_POST_AUDIO");
  	}
  	{
@@ -3141,10 +5573,10 @@ index 071fad1..57c1404 100644
  endif
  INCFLAGS_GEN	= -I$(SRCROOT)/$(COMPONENT) -I$(OBJROOT)/EXPORT_HDRS/$(COMPONENT)
 diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
-index 64e9675..edbf972 100644
+index 64e9675..587ec6c 100644
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -183,38 +183,14 @@ TUNABLE(uint32_t, arm_diag, "diag", 0);
+@@ -183,38 +183,13 @@ TUNABLE(uint32_t, arm_diag, "diag", 0);
   * Naming "sweetdef" on the loader's line (sweetdef=0) leaves the line exactly as the loader gave it.
   */
  static const char starlte_default_bootargs[] =
@@ -3180,22 +5612,33 @@ index 64e9675..edbf972 100644
 -     */
 -    "cam_s9=7 cam_switch=1 sgu_irq=1 decmpfs_lz4=1 sweetatpath=1";
 -
-+    "rd=ufsroot0 ufsroot=system ufsrw=1 rootrw=1 a21s_idmac=1 a21s_wdog=45 sweetwdog=90 sweetreboot=86400 herolog=0 decmpfs_lz4=1 cpus=7 a21s_input=1 startouch=92 "
++    "cp=7 cp_if_kb=16384 rd=ufsroot0 ufsroot=system ufsrw=1 rootrw=1 a21s_idmac=1 a21s_wdog=45 sweetwdog=90 sweetreboot=86400 decmpfs_lz4=1 cpus=7 a21s_input=1 startouch=92 a5keys=1 sweetfg=1 "
 +    "usb_gadget=5 usb_gadget_soc=exynos850 usb_gadget_clk=1 usb_muic=0 e850_muic=1 "
 +    "cs_enforcement_disable=1 ignition_level=1 launchd_unsecure_cache=1 cs_integrity_skip=1 persona_lax=1 sweetatpath=1 sweetacl=1 wdt=-1 "
-+    "debug=0xc serial=3 a5fb_keep_on=1 sweetfb_native=1 sweetfb_lw=720 sweetfb_lh=1600 sweetfb_noconsole=1 a5fb_noconsole=1 "
-+    "a5fb_hz=60 sweetfb_hz=60 sweetfb_relbuf=1 sbmtl=1 sweetepoch=1794988800 "
-+    "sweetinject=/usr/lib/s.dylib,backboardd,Preferences;/usr/lib/m.dylib,SpringBoard,Preferences,InputUI,SBRendererService,@apps;/usr/lib/c.dylib,SpringBoard "
-+    "sgu_irq=1 sgu_pri=92 sgu_spin_us=20 sgu_nap_us=25 sgu_depth=64 sgu_flushred=1 extra_ram=1 extra_ram_mask=255 sweetspeed=467422661 vm_compression_limit=196608 sweetmemscale=4 sweethalt=1 "
-+    "scsc_wlan=8 wifi_dma_at=0xe9400000 abox=8 abox_rmem=1 sma1303=3 cp=7";
++    "debug=0xc serial=3 a5fb_keep_on=1 sweetfb_native=1 sweetfb_lw=720 sweetfb_lh=1600 a5fb_noconsole=1 sweetfb_hz=60 sweetfb_relbuf=1 sweetfb_nowait=1 sbmtl=1 sweetepoch=1794988800 "
++    "sweetinject=/usr/lib/s.dylib,backboardd,Preferences;/usr/lib/m.dylib,@sb,@rs,@wk,@apps;/usr/lib/c.dylib,@sb;/usr/lib/cam.dylib,cameracaptured "
++    "scsc_wlan=8 wifi_dma_at=0xe9400000 abox=8 abox_rmem=1 sma1303=3 "
++    "sgu_irq=1 sgu_pri=92 sgu_spin_us=20 sgu_nap_us=25 sgu_flushred=1 extra_ram=1 extra_ram_mask=255 sweetspeed=501485509 vm_compression_limit=196608 sweetmemscale=4 sweethalt=1";
  static bool
  starlte_bootarg_sep(char c)
  {
 diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
-index a54e779..8a2c2c3 100644
+index a54e779..7d3ab71 100644
 --- a/osfmk/arm64/machine_routines.c
 +++ b/osfmk/arm64/machine_routines.c
-@@ -1465,14 +1465,12 @@ ml_get_cpu_number(uint32_t phys_id)
+@@ -521,6 +521,11 @@ user_cont_hwclock_allowed(void)
+ uint8_t
+ user_timebase_type(void)
+ {
++#if defined(ARM64_BOARD_CONFIG_SWEET) || defined(ARM64_BOARD_CONFIG_A5XELTE)
++	if (__builtin_arm_rsr64("CNTFRQ_EL0") == 0) {
++		return USER_TIMEBASE_NONE;
++	}
++#endif
+ #if HAS_ACNTVCT
+ 	return USER_TIMEBASE_NOSPEC_APPLE;
+ #elif HAS_APPLE_GENERIC_TIMER
+@@ -1465,14 +1470,12 @@ ml_get_cpu_number(uint32_t phys_id)
  {
  #if defined(ARM64_BOARD_CONFIG_A5XELTE) || defined(ARM64_BOARD_CONFIG_SWEET)
  #if defined(STARLTE)
@@ -3214,6 +5657,91 @@ index a54e779..8a2c2c3 100644
  	}
  #else
  	phys_id &= MPIDR_AFF1_MASK | MPIDR_AFF0_MASK;
+@@ -2804,6 +2807,8 @@ _enable_timebase_event_stream(uint32_t bit_index)
+ 	 */
+ 	if (user_timebase_type() != USER_TIMEBASE_NONE) {
+ 		cntkctl |= (CNTKCTL_EL1_PL0PCTEN | CNTKCTL_EL1_PL0VCTEN);
++	} else {
++		cntkctl &= ~(uint64_t)(CNTKCTL_EL1_PL0PCTEN | CNTKCTL_EL1_PL0VCTEN);
+ 	}
+ 
+ 	__builtin_arm_wsr64(KERNEL_CNTKCTL_EL1, cntkctl);
+@@ -2827,6 +2832,13 @@ _enable_virtual_timer(void)
+ 	__builtin_arm_wsr64(KERNEL_CNTV_CTL_EL0, cntvctl);
+ 	/* disable the physical timer as a precaution, as its registers reset to architecturally unknown values */
+ 	__builtin_arm_wsr64("CNTP_CTL_EL0", CNTP_CTL_EL0_IMASKED);
++#if defined(ARM64_BOARD_CONFIG_SWEET) || defined(ARM64_BOARD_CONFIG_A5XELTE)
++	if (__builtin_arm_rsr64("CNTFRQ_EL0") == 0) {
++		uint64_t cntkctl = __builtin_arm_rsr64(KERNEL_CNTKCTL_EL1);
++		cntkctl &= ~(uint64_t)(CNTKCTL_EL1_PL0PCTEN | CNTKCTL_EL1_PL0VCTEN);
++		__builtin_arm_wsr64(KERNEL_CNTKCTL_EL1, cntkctl);
++	}
++#endif
+ #if HAS_APPLE_GENERIC_TIMER
+ 	__builtin_arm_wsr64("S3_1_C15_C13_4", CNTP_CTL_EL0_IMASKED);
+ #endif
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 26b6eb0..b87e72d 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -2956,7 +2956,6 @@ handle_mach_continuous_time_trap(arm_saved_state_t *state)
+ }
+ 
+ 
+-__attribute__((noreturn))
+ static void
+ handle_msr_trap(arm_saved_state_t *state, uint64_t esr)
+ {
+@@ -2973,6 +2972,49 @@ handle_msr_trap(arm_saved_state_t *state, uint64_t esr)
+ 		panic("MSR/MRS trap (ESR 0x%llx) from kernel", esr);
+ 	}
+ 
++#if defined(ARM64_BOARD_CONFIG_SWEET) || defined(ARM64_BOARD_CONFIG_A5XELTE)
++	/*
++	 * Exynos 850 S-Boot leaves CNTFRQ_EL0 = 0 at EL3, which makes WebKit/JSC's
++	 * WTF::ApproximateTime::now() compute 1e9 / 0.0 = +inf and immediately expire
++	 * every sync IPC deadline (including +inf). With PL0PCTEN|PL0VCTEN cleared in
++	 * CNTKCTL_EL1, EL0 MRS reads of CNTFRQ_EL0 / CNTVCT_EL0 / CNTPCT_EL0 trap here.
++	 */
++	{
++		uint32_t iss = ESR_ISS(esr);
++		uint32_t rt = (iss >> 5) & 0x1f;
++		uint64_t val = 0;
++		bool handled = false;
++
++		switch (iss & 0x3ffc1fu) {
++		case 0x30f801u: /* MRS Xt, CNTFRQ_EL0 (S3_3_C14_C0_0) */
++			val = gPEClockFrequencyInfo.timebase_frequency_hz;
++			handled = (val != 0);
++			break;
++		case 0x32f801u: /* MRS Xt, CNTPCT_EL0 (S3_3_C14_C0_1) */
++		case 0x3af801u: /* MRS Xt, CNTPCTSS_EL0 (S3_3_C14_C0_5) */
++			val = __builtin_arm_rsr64("CNTPCT_EL0");
++			handled = true;
++			break;
++		case 0x34f801u: /* MRS Xt, CNTVCT_EL0 (S3_3_C14_C0_2) */
++		case 0x3cf801u: /* MRS Xt, CNTVCTSS_EL0 (S3_3_C14_C0_6) */
++			val = __builtin_arm_rsr64("CNTVCT_EL0");
++			handled = true;
++			break;
++		}
++		if (handled) {
++			if (rt < 29) {
++				saved_state64(state)->x[rt] = val;
++			} else if (rt == 29) {
++				saved_state64(state)->fp = val;
++			} else if (rt == 30) {
++				saved_state64(state)->lr = val;
++			}
++			add_saved_state_pc(state, 4);
++			return;
++		}
++	}
++#endif
++
+ 	COPYIN(get_saved_state_pc(state), (char *)&instr, sizeof(instr));
+ 	codes[1] = instr;
+ 
 diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
 index 67aeb6f..c86a1ab 100644
 --- a/osfmk/arm64/start.s
@@ -3238,6 +5766,30 @@ index 67aeb6f..c86a1ab 100644
  #endif
  #else
  	and		x0, x15, #0xFF						// CPU number is in MPIDR Affinity Level 0
+diff --git a/osfmk/arm64/sweet_a64e.c b/osfmk/arm64/sweet_a64e.c
+index 48dfe19..d341647 100644
+--- a/osfmk/arm64/sweet_a64e.c
++++ b/osfmk/arm64/sweet_a64e.c
+@@ -1273,6 +1273,19 @@ sweet_a64e_emulate_inner(arm_saved_state_t *ss, uint32_t w)
+ 		sweet_a64e_counts[7]++;
+ 		return true;
+ 	}
++	/* FEAT_ECV (ARMv8.6): CNTPCTSS_EL0 / CNTVCTSS_EL0 self-synchronizing counter reads */
++	if ((w & 0xFFFFFFE0) == 0xD53BE0A0) {                   /* MRS Xt, CNTPCTSS_EL0 */
++		reg_set(ss, w & 31, false, __builtin_arm_rsr64("CNTPCT_EL0"));
++		set_saved_state_pc(ss, pc + 4);
++		sweet_a64e_counts[7]++;
++		return true;
++	}
++	if ((w & 0xFFFFFFE0) == 0xD53BE0C0) {                   /* MRS Xt, CNTVCTSS_EL0 */
++		reg_set(ss, w & 31, false, __builtin_arm_rsr64("CNTVCT_EL0"));
++		set_saved_state_pc(ss, pc + 4);
++		sweet_a64e_counts[7]++;
++		return true;
++	}
+ 	/* FEAT_SB (ARMv8.5): the trap and its exception return already synchronize the context */
+ 	if (w == 0xD50330FF) {
+ 		set_saved_state_pc(ss, pc + 4);
 diff --git a/osfmk/kern/host.c b/osfmk/kern/host.c
 index 891abed..2fd0522 100644
 --- a/osfmk/kern/host.c
@@ -3264,6 +5816,65 @@ index 891abed..2fd0522 100644
  	}
  
  	if (*count < HOST_VM_INFO64_REV0_COUNT) {
+diff --git a/osfmk/kern/thread_policy.c b/osfmk/kern/thread_policy.c
+index bb1f51b..2584566 100644
+--- a/osfmk/kern/thread_policy.c
++++ b/osfmk/kern/thread_policy.c
+@@ -298,6 +298,7 @@ thread_policy_set(
+ 	}
+ 
+ 	if (flavor == THREAD_TIME_CONSTRAINT_POLICY || flavor == THREAD_TIME_CONSTRAINT_WITH_PRIORITY_POLICY) {
++#if !defined(ARM64_BOARD_CONFIG_STARLTE)
+ 		thread_work_interval_flags_t th_wi_flags = os_atomic_load(
+ 			&thread->th_work_interval_flags, relaxed);
+ 		if ((th_wi_flags & TH_WORK_INTERVAL_FLAGS_HAS_WORKLOAD_ID) &&
+@@ -306,6 +307,7 @@ thread_policy_set(
+ 			 * with workload ID that don't have the rt-allowed flag. */
+ 			return KERN_INVALID_POLICY;
+ 		}
++#endif
+ 	}
+ 
+ 	/* Threads without static_param set reset their QoS when other policies are applied. */
+@@ -405,6 +407,16 @@ thread_policy_set_internal(
+ 		info = (thread_time_constraint_with_priority_policy_t)policy_info;
+ 
+ 
++#if defined(ARM64_BOARD_CONFIG_STARLTE)
++		/* Exynos 850 runs a 26 MHz timer (min_rt_quantum = 1300 ticks for 50 us), whereas
++		 * Apple CoreAudio (audiomxd AMCP) passes 1200 ticks assuming a 24 MHz Apple timer. */
++		if (info->computation > 0 && info->computation < min_rt_quantum) {
++			info->computation = min_rt_quantum;
++			if (info->constraint < info->computation) {
++				info->constraint = info->computation;
++			}
++		}
++#endif
+ 		if (info->constraint < info->computation ||
+ 		    info->computation > max_rt_quantum ||
+ 		    info->computation < min_rt_quantum) {
+diff --git a/osfmk/vm/vm_map.c b/osfmk/vm/vm_map.c
+index fd9e108..7d1bd5c 100644
+--- a/osfmk/vm/vm_map.c
++++ b/osfmk/vm/vm_map.c
+@@ -899,7 +899,7 @@ vm_map_entry_reinit_csm_assoc_after_copy(
+ static inline void
+ vm_map_entry_reinit_code_signing_after_copy(vm_map_t map, vm_map_entry_t entry)
+ {
+-	if (!VM_MAP_POLICY_ALLOW_JIT_COPY(map) && entry->used_for_jit) {
++	if (!VM_MAP_POLICY_ALLOW_JIT_COPY(map) && entry->used_for_jit && map->cs_enforcement) {
+ 		DTRACE_VM3(cs_wx,
+ 		    uint64_t, entry->vme_start,
+ 		    uint64_t, entry->vme_end,
+@@ -12943,7 +12943,7 @@ vm_map_fork(
+ 				 * share objects to match existing behavior.
+ 				 */
+ 				if (old_entry->used_for_jit == TRUE &&
+-				    VM_MAP_POLICY_ALLOW_JIT_COPY(old_map)) {
++				    (VM_MAP_POLICY_ALLOW_JIT_COPY(old_map) || !old_map->cs_enforcement)) {
+ 					new_map->jit_entry_exists = TRUE;
+ 				}
+ 			}
 diff --git a/pexpert/arm/pe_fiq.c b/pexpert/arm/pe_fiq.c
 index 3cdbe18..2015bc9 100644
 --- a/pexpert/arm/pe_fiq.c

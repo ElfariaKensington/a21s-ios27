@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fast 20s rebuild + pack + ADB payload push + one-shot iOS 27 boot
 set -euo pipefail
-B=/Users/user/a21s-ios27
+B="$(cd "$(dirname "$0")" && pwd)"
 CMDLINE="${1:-sweetreboot=75}"
 OUT_PAYLOAD="${2:-$B/out/payload-ios27-verify.bin}"
 

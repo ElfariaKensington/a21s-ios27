@@ -4,12 +4,13 @@ Android with Magisk su). Nothing here touches userdata's filesystem layout: iOS 
 
   a21s-install.py stage1 IMG                 write the first-stage boot image into `boot` (keeps the iOS map at its tail)
   a21s-install.py ios --payload F [--system F | --system-size BYTES]
+                                             [--payload-slot NAME] [--system-slot NAME]
                                              put the iOS payload / system image into /data/ios as pinned files and
                                              record their blocks in the map at the end of `boot`
   a21s-install.py restore-stock BOOT.img     put the original Android boot image back (full partition, map included)
   a21s-install.py status                     show the map
 """
-import hashlib, os, struct, subprocess, sys, zlib
+import hashlib, os, re, struct, subprocess, sys, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOOT_BYTES = 37748736
@@ -88,28 +89,37 @@ def ensure_file(ph, path, size):
         print(r.strip())
 
 def cmd_ios(ph, args):
-    opts = {"--payload": None, "--system": None, "--system-size": None}
+    opts = {"--payload": None, "--system": None, "--system-size": None,
+            "--payload-slot": "payload", "--system-slot": "system"}
     it = iter(args)
     for a in it:
-        if a in opts: opts[a] = next(it)
-        else: sys.exit("unknown option " + a)
+        if a not in opts: sys.exit("unknown option " + a)
+        value = next(it, None)
+        if value is None: sys.exit("missing value for " + a)
+        opts[a] = value
+    for key in ("--payload-slot", "--system-slot"):
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,62}", opts[key]):
+            sys.exit("invalid file name for " + key)
+    if opts["--payload-slot"] == opts["--system-slot"]:
+        sys.exit("payload and system files must have different names")
     adb("push", os.path.join(HERE, "ondevice", "iosfile"), "/data/local/tmp/iosfile")
     ph.sh("chmod 755 /data/local/tmp/iosfile; mkdir -p /data/ios; chmod 700 /data/ios")
     dev, pstart = ph.part_start("userdata")
     files = []
     for name, opt in (("payload", "--payload"), ("system", "--system")):
         src = opts[opt]
-        size = None; data = None
+        size = None
         if src:
             size = os.path.getsize(src)
         elif name == "system" and opts["--system-size"]:
             size = int(opts["--system-size"])
         if size is None: continue
         size = (size + 4095) // 4096 * 4096
-        path = "/data/ios/" + name
+        path = "/data/ios/" + opts["--" + name + "-slot"]
         ensure_file(ph, path, size)
         if src:
             print("writing %s (%d bytes)..." % (name, size))
+            digest = hashlib.sha256()
             with open(src, "rb") as f:
                 off = 0
                 while True:
@@ -117,8 +127,12 @@ def cmd_ios(ph, args):
                     if not chunk: break
                     chunk += b"\0" * (-len(chunk) % 4096)      # whole blocks only: a short last block was not always written
                     ph.exec_in("dd of=%s bs=4096 seek=%d conv=notrunc 2>/dev/null" % (path, off // 4096), chunk)
+                    digest.update(chunk)
                     off += len(chunk)
             ph.sh("sync")
+            back = ph.sh("sha256sum %s" % path).split()
+            if not back or back[0] != digest.hexdigest():
+                sys.exit("readback mismatch for " + path)
         ext = file_extents(ph, path)
         tot = sum(e[2] for e in ext)
         assert tot >= size, "extents cover %d of %d bytes" % (tot, size)

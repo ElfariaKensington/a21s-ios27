@@ -2,6 +2,7 @@
 import concurrent.futures
 import hashlib
 import os
+import shutil
 import plistlib
 import re
 import struct
@@ -12,9 +13,9 @@ import urllib.request
 import zlib
 
 URL = "https://updates.cdn-apple.com/2026FallFCS/0ff99efa-0099-463a-85d0-8d0c83b3a7a1/iPhone12,1_27.0.1_24A446_Restore.ipsw"
-BASE = "/Users/user/a21s-ios27"
+BASE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(BASE, "inputs")
-IPSW_BIN = os.path.join(BASE, "bin", "ipsw")
+IPSW_BIN = shutil.which("ipsw") or ("/opt/homebrew/bin/ipsw" if os.path.isfile("/opt/homebrew/bin/ipsw") else os.path.join(BASE, "bin", "ipsw"))
 
 os.makedirs(OUT, exist_ok=True)
 

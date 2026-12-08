@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE=/Users/user/a21s-ios27
+BASE="$(cd "$(dirname "$0")" && pwd)"
 FR=$BASE/work/tools/ios27/fullroot
 PIPE=$FR/pipeline
 PRIV=$FR/private
@@ -219,6 +219,37 @@ while IFS= read -r -d '' hf; do
     fi
 done < <(find "$ROOTMNT/Library/Wallpaper" -type f \( -iname "*.heic" -o -iname "*.heif" \) -print0)
 echo "Converted $heic_cnt wallpaper HEIC layers to PNG"
+
+echo "=== [5.5/8] Installing call-audio daemons, BlastDoor shim, hakios-appinst, and IPAInstaller.app ==="
+bash "$BASE/build_call_audio_a21s.sh" "$BASE/out/call-audio"
+install -m 0755 "$BASE/out/call-audio/telephonyd" "$ROOTMNT/usr/local/bin/telephonyd"
+install -m 0755 "$BASE/out/call-audio/volte_call" "$ROOTMNT/usr/local/bin/volte_call"
+install -m 0755 "$BASE/out/call-audio/libhakios.callroute.dylib" "$ROOTMNT/usr/lib/libhakios.callroute.dylib"
+install -m 0755 "$BASE/out/call-audio/m.dylib" "$ROOTMNT/usr/lib/m.dylib"
+if [ -f "$BASE/work/userland/src/bd_shim.c" ]; then
+    xcrun -sdk iphoneos clang -target arm64-apple-ios17.0 -O2 -dynamiclib -install_name /usr/lib/bd.dylib \
+        -framework Foundation -o "$ROOTMNT/usr/lib/bd.dylib" "$BASE/work/userland/src/bd_shim.c"
+    codesign -f -s - "$ROOTMNT/usr/lib/bd.dylib"
+    chmod 0755 "$ROOTMNT/usr/lib/bd.dylib"
+fi
+if [ -f "$BASE/work/userland/src/hakios_appinst.m" ]; then
+    xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.5 -Os -Wl,-dead_strip -fobjc-arc \
+        -framework Foundation -framework CoreGraphics -framework ImageIO \
+        -o "$ROOTMNT/usr/local/bin/hakios-appinst" "$BASE/work/userland/src/hakios_appinst.m"
+    codesign -f -s - --entitlements "$BASE/work/userland/src/hakios_appinst.entitlements" --generate-entitlement-der \
+        "$ROOTMNT/usr/local/bin/hakios-appinst"
+    chmod 0755 "$ROOTMNT/usr/local/bin/hakios-appinst"
+fi
+if [ -f "$BASE/ipa-installer/build.sh" ]; then
+    bash "$BASE/ipa-installer/build.sh" "$BASE/out/ipa-installer"
+    IPA_TMP="$(mktemp -d)"
+    /usr/bin/unzip -q "$BASE/out/ipa-installer/IPAInstaller.ipa" -d "$IPA_TMP"
+    rm -rf "$ROOTMNT/Applications/IPAInstaller.app"
+    cp -R "$IPA_TMP/Payload/Installer.app" "$ROOTMNT/Applications/IPAInstaller.app"
+    rm -rf "$IPA_TMP"
+    mkdir -p "$ROOTMNT/private/var/mobile/Media/Downloads"
+fi
+rm -f "$ROOTMNT/private/var/hakios/wifi/network" "$ROOTMNT/private/var/hakios/wifi/network2" "$ROOTMNT/private/var/hakios/wifi/mac.info"
 
 echo "=== [6/8] Running 10-macho-a64e.sh, 70-lsd-extkit.sh, 70-ui-stability.sh, wiping stale icon caches, and check-root.sh ==="
 DISABLE_HOGS=1 OS_MNT="$OSMNT" bash "$FR/steps.d/10-macho-a64e.sh" "$ROOTMNT"

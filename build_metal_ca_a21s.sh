@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE=/Users/user/a21s-ios27
+BASE="$(cd "$(dirname "$0")" && pwd)"
 SB=$BASE/work
 W=$SB/build/metal27
 export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
