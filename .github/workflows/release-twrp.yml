@@ -1,10 +1,23 @@
-name: Build iOS 27 TWRP Flashable Release
+name: Build TWRP Flashable Release
 
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: "GitHub Release tag to publish (e.g. v27.0.1)"
+      target:
+        description: "Which iOS TWRP flashable(s) to build"
+        required: true
+        type: choice
+        default: "both"
+        options:
+          - "both"
+          - "ios16"
+          - "ios27"
+      ios16_tag:
+        description: "GitHub Release tag for iOS 16.5 (e.g. v16.5.0)"
+        required: false
+        default: "v16.5.0"
+      ios27_tag:
+        description: "GitHub Release tag for iOS 27 (e.g. v27.0.1)"
         required: false
         default: "v27.0.1"
       runner:
@@ -17,19 +30,84 @@ on:
           - "macos-15"
   push:
     tags:
+      - "v16*"
       - "v27*"
 
 permissions:
   contents: write
 
 jobs:
-  build-twrp:
-    name: Build Unified Galaxy A21s iOS 27 TWRP Flashable
+  build-ios16:
+    name: Build iOS 16.5 TWRP Flashable
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'both' || inputs.target == 'ios16')) ||
+      (github.event_name == 'push' && startsWith(github.ref_name, 'v16'))
     runs-on: ${{ inputs.runner || 'self-hosted' }}
     timeout-minutes: 90
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (ios16)
         uses: actions/checkout@v4
+        with:
+          ref: ios16
+
+      - name: Install toolchain dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          export PATH="/opt/homebrew/bin:/opt/homebrew/opt/llvm/bin:/usr/local/bin:$PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
+          missing=()
+          [ -x /opt/homebrew/opt/llvm/bin/clang ] || missing+=(llvm)
+          command -v ld.lld >/dev/null 2>&1 || [ -x /opt/homebrew/bin/ld.lld ] || missing+=(lld)
+          command -v zig >/dev/null 2>&1 || [ -x /opt/homebrew/bin/zig ] || missing+=(zig)
+          command -v zstd >/dev/null 2>&1 || [ -x /opt/homebrew/bin/zstd ] || missing+=(zstd)
+          [ -x /opt/homebrew/bin/7zz ] || command -v 7zz >/dev/null 2>&1 || missing+=(sevenzip)
+          command -v xz >/dev/null 2>&1 || [ -x /opt/homebrew/bin/xz ] || missing+=(xz)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            brew install "${missing[@]}"
+          fi
+
+      - name: Pull Apple 20F66 IPSW at runtime and build compressed TWRP flashable
+        run: |
+          rm -f out/a21s-ios16-*twrp.zip* out/SHA256SUMS-ios16.txt
+          python3 ci/build_twrp_ci.py
+          cd out
+          shasum -a 256 a21s-ios16-twrp.zip.xz a21s-ios16-uninstall-twrp.zip > SHA256SUMS-ios16.txt
+          ls -lh a21s-ios16-twrp.zip.xz a21s-ios16-uninstall-twrp.zip SHA256SUMS-ios16.txt
+
+      - name: Publish iOS 16.5 TWRP flashable to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ github.event.inputs.ios16_tag }}
+        run: |
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          if [[ "$TAG" != v* ]]; then
+            TAG="v16.5.0"
+          fi
+          NOTES="Automated single-file Galaxy A21s (SM-A217F) iOS 16.5 (20F66) TWRP / OrangeFox flashable installer. Decompress once with \`xz -d a21s-ios16-twrp.zip.xz\` (or 7-Zip / ZArchiver) before flashing \`a21s-ios16-twrp.zip\` in recovery for fast uncompressed installation."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target ios16 \
+              --title "Galaxy A21s iOS 16.5 (20F66) Unified TWRP Flashable ($TAG)" \
+              --notes "$NOTES"
+          else
+            gh release edit "$TAG" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" out/a21s-ios16-twrp.zip.xz out/a21s-ios16-uninstall-twrp.zip out/SHA256SUMS-ios16.txt --clobber
+
+  build-ios27:
+    name: Build iOS 27 TWRP Flashable
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'both' || inputs.target == 'ios27')) ||
+      (github.event_name == 'push' && startsWith(github.ref_name, 'v27'))
+    runs-on: ${{ inputs.runner || 'self-hosted' }}
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Install toolchain dependencies
         env:
@@ -69,18 +147,18 @@ jobs:
           shasum -a 256 a21s-ios27-twrp.zip.xz a21s-ios27-uninstall-twrp.zip > SHA256SUMS-ios27.txt
           ls -lh a21s-ios27-twrp.zip.xz a21s-ios27-uninstall-twrp.zip SHA256SUMS-ios27.txt
 
-      - name: Publish TWRP flashable to GitHub Releases
+      - name: Publish iOS 27 TWRP flashable to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+          INPUT_TAG: ${{ github.event.inputs.ios27_tag }}
         run: |
           TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
           if [[ "$TAG" != v* ]]; then
             TAG="v27.0.1"
           fi
-          NOTES="Automated single-file Galaxy A21s (SM-A217F) iOS 27 (24A446) TWRP / OrangeFox flashable installer (Stage 1 + Exynos 850 kernel & drivers + Metal Liquid Glass + SCSC Wi-Fi + iOS 27 system + IPA Installer + NetworkExtension VPN support). Decompress once with \`xz -d a21s-ios27-twrp.zip.xz\` (or 7-Zip / ZArchiver) before flashing \`a21s-ios27-twrp.zip\` in recovery for fast uncompressed installation."
+          NOTES="Automated single-file Galaxy A21s (SM-A217F) iOS 27 (24A446) TWRP / OrangeFox flashable installer. Decompress once with \`xz -d a21s-ios27-twrp.zip.xz\` (or 7-Zip / ZArchiver) before flashing \`a21s-ios27-twrp.zip\` in recovery for fast uncompressed installation."
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "${GITHUB_SHA}" \
+            gh release create "$TAG" --target main \
               --title "Galaxy A21s iOS 27 (24A446) Unified TWRP Flashable ($TAG)" \
               --notes "$NOTES"
           else
