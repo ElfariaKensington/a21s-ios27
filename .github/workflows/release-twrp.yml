@@ -1,0 +1,78 @@
+name: Build iOS 16.5 TWRP Flashable Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag to publish (e.g. v16.5.0)"
+        required: false
+        default: "v16.5.0"
+      runner:
+        description: "Runner target (warm self-hosted macOS runner or macos-15)"
+        required: false
+        type: choice
+        default: "self-hosted"
+        options:
+          - "self-hosted"
+          - "macos-15"
+  push:
+    tags:
+      - "v16*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-twrp:
+    name: Build Unified Galaxy A21s iOS 16.5 TWRP Flashable
+    runs-on: ${{ inputs.runner || 'self-hosted' }}
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository (ios16)
+        uses: actions/checkout@v4
+
+      - name: Install toolchain dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          export PATH="/opt/homebrew/bin:/opt/homebrew/opt/llvm/bin:/usr/local/bin:$PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
+          missing=()
+          [ -x /opt/homebrew/opt/llvm/bin/clang ] || missing+=(llvm)
+          command -v ld.lld >/dev/null 2>&1 || [ -x /opt/homebrew/bin/ld.lld ] || missing+=(lld)
+          command -v zig >/dev/null 2>&1 || [ -x /opt/homebrew/bin/zig ] || missing+=(zig)
+          command -v zstd >/dev/null 2>&1 || [ -x /opt/homebrew/bin/zstd ] || missing+=(zstd)
+          [ -x /opt/homebrew/bin/7zz ] || command -v 7zz >/dev/null 2>&1 || missing+=(sevenzip)
+          command -v xz >/dev/null 2>&1 || [ -x /opt/homebrew/bin/xz ] || missing+=(xz)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            brew install "${missing[@]}"
+          fi
+
+      - name: Pull Apple 20F66 IPSW at runtime and build compressed TWRP flashable
+        run: |
+          rm -f out/a21s-ios16-*twrp.zip* out/SHA256SUMS-ios16.txt
+          python3 ci/build_twrp_ci.py
+          cd out
+          shasum -a 256 a21s-ios16-twrp.zip.xz a21s-ios16-uninstall-twrp.zip > SHA256SUMS-ios16.txt
+          ls -lh a21s-ios16-twrp.zip.xz a21s-ios16-uninstall-twrp.zip SHA256SUMS-ios16.txt
+
+      - name: Publish TWRP flashable to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          if [[ "$TAG" != v* ]]; then
+            TAG="v16.5.0"
+          fi
+          NOTES="Automated single-file Galaxy A21s (SM-A217F) iOS 16.5 (20F66) TWRP / OrangeFox flashable installer (Stage 1 + Exynos 850 kernel & drivers + Panfrost/Mesa GLES + Wallpaper/Mali-G52 Panfrost GLES/SMS & BlastDoor Messaging/CSFB & VoLTE Calls/Spotlight & App Library Search/Cellular Control Center + IPA Installer). Decompress once with \`xz -d a21s-ios16-twrp.zip.xz\` (or 7-Zip / ZArchiver) before flashing \`a21s-ios16-twrp.zip\` in recovery for fast uncompressed installation."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "${GITHUB_SHA}" \
+              --title "Galaxy A21s iOS 16.5 (20F66) Unified TWRP Flashable ($TAG)" \
+              --notes "$NOTES"
+          else
+            gh release edit "$TAG" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" out/a21s-ios16-twrp.zip.xz out/a21s-ios16-uninstall-twrp.zip out/SHA256SUMS-ios16.txt --clobber
