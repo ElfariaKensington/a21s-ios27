@@ -16,6 +16,8 @@ static void boot_android_embedded(u64 dtb) {
     append_log_to_loaded_ramdisk((void *)dtb);
     mdelay(200);
     *(volatile u32 *)KERNEL_ADDR = HDR[8];
+    if (HDR[11] == 0x32564245U)
+        *((volatile u32 *)KERNEL_ADDR + 1) = HDR[10];
     jump_kernel(KERNEL_ADDR, dtb);
 }
 
@@ -87,6 +89,7 @@ static void show_gpt(void) {
 
 void stage1_main(u64 dtb, u64 el) {
     dtb_ptr = dtb;
+    fb_detect_from_fdt((const void *)dtb);
     con_init();
     con_color(0xff40ff80, 0xff000000);
     kprintf("A21s dual-boot stage 1\n");
@@ -104,7 +107,7 @@ void stage1_main(u64 dtb, u64 el) {
     for (int k = 0; k < 3; k++)
         for (int y = 0; y < 24; y++)
             for (int x = 0; x < 60; x++) {
-                volatile u32 *p = (volatile u32 *)(FB_BASE + (u64)(FB_H - 40 + y) * FB_STRIDE + (u64)(20 + k * 70 + x) * 4);
+                volatile u32 *p = (volatile u32 *)(g_fb_base + (u64)(FB_H - 40 + y) * FB_STRIDE + (u64)(20 + k * 70 + x) * 4);
                 *p = sw[k]; *(volatile u32 *)((u64)p + FB_HALF) = sw[k];
             }
 

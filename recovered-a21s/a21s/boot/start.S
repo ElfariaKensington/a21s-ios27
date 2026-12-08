@@ -12,7 +12,8 @@ _start:
     .quad   0xa                     /* flags: LE, 4K pages, anywhere */
     .long   0                       /* 0x20: original first instruction of the Android kernel (embedded mode) */
     .long   0                       /* 0x24: 0x44424d45 when the Android kernel precedes this image */
-    .quad   0
+    .long   0                       /* 0x28: original second instruction (CONFIG_EFI MZ header) */
+    .long   0                       /* 0x2c: 0x32564245 when second word is also saved */
     .quad   0
     .ascii  "ARM\x64"               /* magic */
     .long   0

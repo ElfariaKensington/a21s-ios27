@@ -156,7 +156,7 @@
         });
         return;
     }
-    IPADownload(url, INT64_C(2) * 1024 * 1024 * 1024, ^(NSURL *file, NSURL *responseURL, NSError *error) {
+    IPADownload(url, INT64_C(2) * 1024 * 1024 * 1024, ^(NSURL *file, __unused NSURL *responseURL, NSError *error) {
         NSURL *stage = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
             URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"ipa"]];
         NSError *stageError = error;
@@ -199,24 +199,56 @@
 }
 @end
 
-@interface InstallerDelegate : UIResponder <UIApplicationDelegate>
+@interface InstallerSceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) InstallerController *installer;
 @end
 
-@implementation InstallerDelegate
-- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
+@implementation InstallerSceneDelegate
+- (void)handleURLContexts:(NSSet<UIOpenURLContext *> *)contexts {
+    for (UIOpenURLContext *ctx in contexts) {
+        NSURL *url = ctx.URL;
+        if (!url.isFileURL || ![url.pathExtension.lowercaseString isEqualToString:@"ipa"]) continue;
+        InstallerController *target = self.installer;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [target confirmInstall:url name:url.lastPathComponent bundleID:nil];
+        });
+        break;
+    }
+}
+
+- (void)scene:(UIScene *)scene willConnectToSession:(__unused UISceneSession *)session
+      options:(UISceneConnectionOptions *)connectionOptions {
+    if (![scene isKindOfClass:UIWindowScene.class]) return;
     self.installer = [InstallerController new];
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:self.installer];
     [self.window makeKeyAndVisible];
+    if (connectionOptions.URLContexts.count) {
+        [self handleURLContexts:connectionOptions.URLContexts];
+    }
+}
+
+- (void)scene:(__unused UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts {
+    [self handleURLContexts:URLContexts];
+}
+@end
+
+@interface InstallerDelegate : UIResponder <UIApplicationDelegate>
+@end
+
+@implementation InstallerDelegate
+- (BOOL)application:(__unused UIApplication *)app didFinishLaunchingWithOptions:(__unused NSDictionary *)options {
     return YES;
 }
 
-- (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary *)options {
-    if (!url.isFileURL || ![url.pathExtension.lowercaseString isEqualToString:@"ipa"]) return NO;
-    dispatch_async(dispatch_get_main_queue(), ^{ [self.installer confirmInstall:url name:url.lastPathComponent bundleID:nil]; });
-    return YES;
+- (UISceneConfiguration *)application:(__unused UIApplication *)application
+    configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession
+    options:(__unused UISceneConnectionOptions *)options {
+    UISceneConfiguration *config = [[UISceneConfiguration alloc] initWithName:@"Default Configuration"
+                                                                  sessionRole:connectingSceneSession.role];
+    config.delegateClass = InstallerSceneDelegate.class;
+    return config;
 }
 @end
 

@@ -30,6 +30,8 @@ void mdelay(u32 ms);
 u64 ms_now(void);
 
 /* console */
+extern u64 g_fb_base;
+void fb_detect_from_fdt(const void *fdt);
 void con_init(void);
 void con_color(u32 fg, u32 bg);
 void con_clear(void);

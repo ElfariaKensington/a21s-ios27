@@ -1,5 +1,8 @@
 #include "a21s.h"
 #include "font.h"
+#include "libfdt/libfdt.h"
+
+u64 g_fb_base = FB_BASE;
 
 #define LOGCAP 60000
 #define LOGHEAD 6000
@@ -19,7 +22,7 @@ void mdelay(u32 ms) { while (ms--) udelay(1000); }
 u64 ms_now(void) { return cnt() * 1000ULL / freq_hz(); }
 
 static void px(int x, int y, u32 c) {
-    volatile u32 *p = (volatile u32 *)(FB_BASE + (u64)y * FB_STRIDE + (u64)x * 4);
+    volatile u32 *p = (volatile u32 *)(g_fb_base + (u64)y * FB_STRIDE + (u64)x * 4);
     *p = c;
     *(volatile u32 *)((u64)p + FB_HALF) = c;
 }
@@ -101,4 +104,73 @@ void log_flush(void) {
     u32 secs = (16 + n + 511) / 512;
     int rc = mmc_write(lba, secs, blk);
     if (rc) kprintf("log_flush rc=%d\n", rc);
+}
+
+static int str_contains(const char *s, const char *sub) {
+    if (!*sub) return 1;
+    for (; *s; s++) {
+        const char *a = s, *b = sub;
+        while (*a && *b && *a == *b) { a++; b++; }
+        if (!*b) return 1;
+    }
+    return 0;
+}
+
+static u64 parse_hex_u64(const char *s) {
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
+    u64 v = 0; int any = 0;
+    for (; *s; s++) {
+        u64 d;
+        if (*s >= '0' && *s <= '9') d = (u64)(*s - '0');
+        else if (*s >= 'a' && *s <= 'f') d = (u64)(*s - 'a' + 10);
+        else if (*s >= 'A' && *s <= 'F') d = (u64)(*s - 'A' + 10);
+        else break;
+        v = (v << 4) | d; any = 1;
+    }
+    return any ? v : 0;
+}
+
+void fb_detect_from_fdt(const void *fdt) {
+    g_fb_base = FB_BASE;
+    if (!fdt || fdt_check_header(fdt) != 0) return;
+    int chosen = fdt_path_offset(fdt, "/chosen");
+    if (chosen >= 0) {
+        int len = 0;
+        const char *ba = fdt_getprop(fdt, chosen, "bootargs", &len);
+        if (ba && len > 0) {
+            const char *key = "s3cfb.bootloaderfb=";
+            size_t klen = strlen(key);
+            for (int i = 0; i + (int)klen < len; i++) {
+                if (!strncmp(ba + i, key, klen)) {
+                    u64 cand = parse_hex_u64(ba + i + klen);
+                    if (cand >= 0x80000000UL && cand <= 0xFE800000UL && (cand & 0xFFFUL) == 0) {
+                        g_fb_base = cand;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    int ac = fdt_address_cells(fdt, 0), sc = fdt_size_cells(fdt, 0);
+    if (ac < 1 || ac > 2) ac = 2;
+    int rm = fdt_path_offset(fdt, "/reserved-memory");
+    if (rm >= 0) {
+        int off;
+        fdt_for_each_subnode(off, fdt, rm) {
+            const char *nm = fdt_get_name(fdt, off, 0);
+            if (!nm) continue;
+            if (str_contains(nm, "bootloaderfb") || str_contains(nm, "decon_fb")) {
+                int l = 0;
+                const fdt32_t *reg = fdt_getprop(fdt, off, "reg", &l);
+                if (reg && l >= (ac + sc) * 4) {
+                    u64 cand = 0;
+                    for (int c = 0; c < ac; c++) cand = (cand << 32) | fdt32_to_cpu(reg[c]);
+                    if (cand >= 0x80000000UL && cand <= 0xFE800000UL && (cand & 0xFFFUL) == 0) {
+                        g_fb_base = cand;
+                        return;
+                    }
+                }
+            }
+        }
+    }
 }

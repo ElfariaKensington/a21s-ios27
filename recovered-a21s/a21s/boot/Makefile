@@ -1,12 +1,12 @@
 # Build the A21s stage-1 and wrap it in a boot.img (needs: llvm clang + lld, python3)
-CC      = /Users/user/a21s-ios27/recovered-a21s/_stage/shims/clang
-LD      = /Users/user/a21s-ios27/recovered-a21s/_stage/shims/ld.lld
-OBJCOPY = /Users/user/a21s-ios27/recovered-a21s/_stage/shims/llvm-objcopy
+CC      = clang
+LD      = ld.lld
+OBJCOPY = llvm-objcopy
 DEFAULT_ENTRY ?= 1
 CFLAGS  = --target=aarch64-none-elf -ffreestanding -fno-builtin -fno-stack-protector -mgeneral-regs-only \
-          -mstrict-align -O2 -Wall -Wno-unused-function -Wno-pointer-sign -I. -Ilibfdt -DDEFAULT_ENTRY=$(DEFAULT_ENTRY) -fno-pic \
+          -mstrict-align -O2 -Wall -Wno-unused-function -Wno-pointer-sign -I. -Ilibfdt -Izlib -DZ_SOLO -DZ_PREFIX -DDEFAULT_ENTRY=$(DEFAULT_ENTRY) -fno-pic \
           -nostdinc -isystem $(shell $(CC) --target=aarch64-none-elf -print-resource-dir)/include
-SRCS    = main.c console.c mmc.c bootimg.c ios.c touch.c efi_shim.c util.c libfdt/fdt.c libfdt/fdt_ro.c libfdt/fdt_rw.c libfdt/fdt_wip.c libfdt/fdt_strerror.c libfdt/fdt_addresses.c
+SRCS    = main.c console.c mmc.c bootimg.c ios.c touch.c efi_shim.c util.c libfdt/fdt.c libfdt/fdt_ro.c libfdt/fdt_rw.c libfdt/fdt_wip.c libfdt/fdt_strerror.c libfdt/fdt_addresses.c zlib/inflate.c zlib/inftrees.c zlib/inffast.c zlib/adler32.c zlib/zutil.c zlib/zcrc32.c
 OBJS    = $(SRCS:.c=.o) start.o vectors.o
 all: stage1.bin
 %.o: %.c a21s.h font.h

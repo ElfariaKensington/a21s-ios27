@@ -48,6 +48,17 @@ fi
 export PATH="$tools_dir:/opt/homebrew/bin:$PATH"
 mkdir -p "$root/out"
 
+# Build IPAInstaller.app ahead of userland/build.sh so it is staged into both System APFS (/Applications) and /redwood/Applications
+if [[ -f "$root/ipa-installer/build.sh" ]]; then
+    bash "$root/ipa-installer/build.sh" "$root/out/ipa-installer"
+    ipa_tmp="$(mktemp -d)"
+    /usr/bin/unzip -q "$root/out/ipa-installer/IPAInstaller.ipa" -d "$ipa_tmp"
+    mkdir -p "$work/apps"
+    rm -rf "$work/apps/IPAInstaller.app"
+    cp -R "$ipa_tmp/Payload/Installer.app" "$work/apps/IPAInstaller.app"
+    rm -rf "$ipa_tmp"
+fi
+
 cd "$work"
 KEEP=1 bash sysimage/unpack.sh "$ipsw"
 if [[ ! -d xnu-src/xnu-8796.121.2 ]]; then
@@ -66,22 +77,18 @@ SLSI_SRC="$scsc_ref/drivers/net/wireless/scsc" \
 
 SCSC_WIFI=1 bash tools/make-kernel.sh "-j${JOBS:-8}"
 DRIVERS="softpipe,panfrost" NO_AIR=1 bash tools/mk-mesa.sh
-KEEP_BIG_IN_ROOT=1 GL=1 NO_AIR=1 QUIET=1 ALONE=1 RC=rc.launchd REST=1 BT=0 bash userland/build.sh
+SYSTEM=1 KEEP_BIG_IN_ROOT=1 GL=1 NO_AIR=1 QUIET=1 ALONE=1 RC=rc.launchd REST=1 BT=0 bash userland/build.sh
 
-# Embed IPAInstaller.app and ensure native App Store flow (no store override dylib)
+# Embed IPAInstaller.app in /redwood/Applications as well and ensure native App Store flow
 rm -f userland/root/lib/libhakios.store.dylib
 if [[ -f userland/root/etc/inject.conf ]]; then
     grep -v '^/redwood/lib/libhakios\.store\.dylib ' userland/root/etc/inject.conf > userland/root/etc/inject.conf.tmp || true
     mv userland/root/etc/inject.conf.tmp userland/root/etc/inject.conf
 fi
-if [[ -f "$root/ipa-installer/build.sh" ]]; then
-    bash "$root/ipa-installer/build.sh" "$root/out/ipa-installer"
-    ipa_tmp="$(mktemp -d)"
-    /usr/bin/unzip -q "$root/out/ipa-installer/IPAInstaller.ipa" -d "$ipa_tmp"
+if [[ -d "$work/apps/IPAInstaller.app" ]]; then
     mkdir -p userland/root/Applications
     rm -rf userland/root/Applications/IPAInstaller.app
-    cp -R "$ipa_tmp/Payload/Installer.app" userland/root/Applications/IPAInstaller.app
-    rm -rf "$ipa_tmp"
+    cp -R "$work/apps/IPAInstaller.app" userland/root/Applications/IPAInstaller.app
 fi
 if [[ -f userland/root/etc/rc.jobs ]] && ! grep -q "hakios-appinst rescan" userland/root/etc/rc.jobs; then
     printf '\n/redwood/bin/hakios-appinst rescan\n' >> userland/root/etc/rc.jobs

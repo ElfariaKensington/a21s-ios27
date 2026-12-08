@@ -364,7 +364,7 @@ index 00000000..4ebfed6c
 +
 +#endif /* _SYS_HAKIOS_EXYNOS_ABOX_H_ */
 diff --git a/drivers/gpu/mali/hakios.mali.c b/drivers/gpu/mali/hakios.mali.c
-index 24cb5dc0..7699ec82 100644
+index 24cb5dc0..6e2c02d2 100644
 --- a/drivers/gpu/mali/hakios.mali.c
 +++ b/drivers/gpu/mali/hakios.mali.c
 @@ -137,7 +137,7 @@ static uint32_t mali_pll = 1;                   /* mali_pll=0: PLL_G3D as the bo
@@ -464,7 +464,7 @@ index 24cb5dc0..7699ec82 100644
  	const struct g3d_rate *rate = NULL;
  	uint32_t status = rd(pmu, PMU_G3D_STATUS) & G3D_ON;
  
-@@ -1142,6 +1202,28 @@ step_power(void)
+@@ -1142,6 +1202,29 @@ step_power(void)
  static bool
  step_dtzpc(void)
  {
@@ -486,14 +486,15 @@ index 24cb5dc0..7699ec82 100644
 +		}
 +		if (acpm_ok) {
 +			uint32_t want_khz = mali_mhz > 260 ? mali_mhz * 1000u : 598000u;
-+			(void)hakios_acpm_dvfs_set(G3D_DVFS, want_khz);
++			int rc = hakios_acpm_dvfs_set(G3D_DVFS, want_khz);
++			say("mali: 3: e850: ACPM G3D DVFS %u kHz (rc=%d)\n", want_khz, rc);
 +		}
 +		return true;
 +	}
  	uint64_t answer;
  
  	if (!powered_here) {
-@@ -1183,9 +1265,11 @@ step_gpu(void)
+@@ -1183,9 +1266,11 @@ step_gpu(void)
  	say("mali: 4: GPU_ID %#x: architecture %u.%u revision %u, product %u, version r%up%u, status %u\n", gpu_id,
  	    gpu_id >> 28, (gpu_id >> 24) & 0xf, (gpu_id >> 20) & 0xf, (gpu_id >> 16) & 0xf, (gpu_id >> 12) & 0xf,
  	    (gpu_id >> 4) & 0xff, gpu_id & 0xf);
@@ -507,6 +508,43 @@ index 24cb5dc0..7699ec82 100644
  			return false;
  		}
  		say("mali: 4: a G72 of another revision than the %#x expected: going on\n", MALI_G72);
+@@ -1839,6 +1924,18 @@ static uint32_t sec_jobs;
+ static uint32_t
+ pll_mhz(void)
+ {
++	if (mali_is_exynos850()) {
++		if (cmu_g3d == 0) {
++			return 400;
++		}
++		uint32_t sel = rd(cmu_g3d, 0x0100);
++		uint32_t con3 = rd(cmu_g3d, 0x010c);
++		if (!(sel & 0x10u) || (rd(cmu_g3d, 0x1000) & 1u)) {
++			return 400;
++		}
++		uint64_t em = (con3 >> 16) & 0x3ffu, ep = (con3 >> 8) & 0x3fu, es = con3 & 7u;
++		return ep != 0 ? (uint32_t)(PLL_FIN_KHZ * em / (ep << es) / 1000) : 400;
++	}
+ 	uint32_t con0 = rd(cmu_g3d, PLL_CON0), m = (con0 >> 16) & 0x3ff, p = (con0 >> 8) & 0x3f, s = con0 & 7;
+ 
+ 	if (!(con0 & MUX_SEL)) {
+@@ -1918,7 +2015,7 @@ gov_level_now(void)
+ static void
+ gov_start(void)
+ {
+-	if (!mali_gov) {
++	if (!mali_gov || mali_is_exynos850()) {
+ 		return;
+ 	}
+ 	if (!mali_pll || !mali_acpm || !acpm_ok || (gov_level = gov_level_now()) >= GOV_LEVELS) {
+@@ -2309,7 +2406,7 @@ mali_thread(__unused void *parameter, __unused wait_result_t result)
+ 			g3d_off();
+ 		} else if (reached >= 2) {
+ 			say("mali: the G3D domain was on when found: left on%s\n", rail_changed ? ", and BUCK6 at 950 mV under it" : "");
+-		} else if (rail_changed && (rd(pmu, PMU_G3D_STATUS) & G3D_ON) == 0) {
++		} else if (!mali_is_exynos850() && rail_changed && (rd(pmu, PMU_G3D_STATUS) & G3D_ON) == 0) {
+ 			say("mali: BUCK6 back as it was found: B6OUT %#x\n", b6out_found);
+ 			if (rail_set(b6out_found)) {
+ 				rail_changed = false;
 diff --git a/drivers/input/hakios.input.c b/drivers/input/hakios.input.c
 index d29d82ba..049d4ba0 100644
 --- a/drivers/input/hakios.input.c
@@ -855,7 +893,7 @@ index 1c303a28..6050350b 100755
  	if [ -d sysroot/private/var/staged_system_apps ]; then
  		mv sysroot/private/var/staged_system_apps/* sysroot/Applications/
 diff --git a/userland/src/telephonyd.m b/userland/src/telephonyd.m
-index ac4c0883..cef7cfc0 100755
+index 426b7815..aa064d96 100755
 --- a/userland/src/telephonyd.m
 +++ b/userland/src/telephonyd.m
 @@ -33,6 +33,7 @@
@@ -1213,10 +1251,10 @@ index affe54c1..cdce8853 100644
  	uint64_t exynos_wdt;             /* Samsung Exynos: the cluster watchdog armed for the run (exynos_wdt_start), 0: none */
 diff --git a/xnuloader/platforms/a21s.c b/xnuloader/platforms/a21s.c
 new file mode 100644
-index 00000000..d1074eea
+index 00000000..1d39a8f5
 --- /dev/null
 +++ b/xnuloader/platforms/a21s.c
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,422 @@
 +/*
 + * Samsung Galaxy A21s (SM-A217F), Exynos 850 (S5E3830), booted via the eMMC stage-1 EFI shim.
 + *
@@ -1232,7 +1270,7 @@ index 00000000..d1074eea
 +	{ 0x86000000, 0x8A000000 },
 +	{ 0x8A800000, 0x90000000 },
 +	{ 0x91400000, 0xA0000000 },
-+	{ 0xB0000000, 0xBC800000 },
++	{ 0xB2000000, 0xBC800000 },
 +	{ 0xC0000000, 0xC3000000 },
 +	{ 0xC8000000, 0xD0000000 },
 +	{ 0xD8800000, 0xDB800000 },
@@ -1257,7 +1295,6 @@ index 00000000..d1074eea
 +	.payload_home = 0xC4000000,
 +	.keep_out = {
 +		{ 0xD0000000, 0x08800000, "CP: modem_if" },
-+		{ 0x8E0000000, 0x20000000, "upper reserved DRAM" },
 +	},
 +	.extra_ram = a21s_extra_ram,
 +};

@@ -208,7 +208,15 @@ int mmc_write(u64 lba, u32 n, const void *buf) {
 static struct part parts[128]; static int nparts;
 int gpt_count(void) { return nparts; }
 struct part *gpt_get(int i) { return &parts[i]; }
-struct part *gpt_find(const char *n) { for (int i = 0; i < nparts; i++) if (!strcmp(parts[i].name, n)) return &parts[i]; return 0; }
+static int ascii_strcasecmp(const char *a, const char *b) {
+    for (; *a && *b; a++, b++) {
+        char ca = (*a >= 'A' && *a <= 'Z') ? (*a + 32) : *a;
+        char cb = (*b >= 'A' && *b <= 'Z') ? (*b + 32) : *b;
+        if (ca != cb) return (unsigned char)ca - (unsigned char)cb;
+    }
+    return (unsigned char)*a - (unsigned char)*b;
+}
+struct part *gpt_find(const char *n) { for (int i = 0; i < nparts; i++) if (!ascii_strcasecmp(parts[i].name, n)) return &parts[i]; return 0; }
 int gpt_load(void) {
     static u8 hdr[512], ents[128 * 128];
     int rc = mmc_read(1, 1, hdr);

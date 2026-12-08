@@ -6,11 +6,15 @@
     <string>org.scionproject.ipa-installer</string>
     <key>com.apple.frontboard.launchapplications</key>
     <true/>
+    <key>com.apple.lsapplicationworkspace.rebuildappdatabases</key>
+    <true/>
     <key>com.apple.private.MobileContainerManager.allowed</key>
     <true/>
     <key>com.apple.private.coreservices.can-perform-rebuild-registration</key>
     <true/>
     <key>com.apple.private.coreservices.can-register-install-results</key>
+    <true/>
+    <key>com.apple.private.persona-mgmt</key>
     <true/>
     <key>com.apple.private.security.no-sandbox</key>
     <true/>

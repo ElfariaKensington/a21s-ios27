@@ -323,7 +323,16 @@ static NSString *TryInstallWithHelper(NSURL *source, NSString *expectedBundleID,
 
     id ws = AppWorkspace();
     SEL installed = sel_registerName("applicationIsInstalled:");
-    if (![ws respondsToSelector:installed] || !((BOOL (*)(id, SEL, id))objc_msgSend)(ws, installed, bid)) return nil;
+    if (![ws respondsToSelector:installed]) return nil;
+    BOOL isInstalled = ((BOOL (*)(id, SEL, id))objc_msgSend)(ws, installed, bid);
+    if (!isInstalled && NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26) {
+        for (int attempt = 0; attempt < 180 && !isInstalled; attempt++) {
+            usleep(500000);
+            ws = AppWorkspace();
+            isInstalled = ((BOOL (*)(id, SEL, id))objc_msgSend)(ws, installed, bid);
+        }
+    }
+    if (!isInstalled) return nil;
     NSString *disp = info[@"CFBundleDisplayName"] ?: info[@"CFBundleName"];
     if (displayName) *displayName = [disp isKindOfClass:NSString.class] && disp.length ? disp : bid;
     return bid;
@@ -358,5 +367,26 @@ NSString *IPAInstall(NSURL *source, NSString *expectedBundleID, NSString **displ
 BOOL IPAOpenApp(NSString *bundleID) {
     id ws = AppWorkspace();
     SEL open = sel_registerName("openApplicationWithBundleID:");
-    return [ws respondsToSelector:open] && ((BOOL (*)(id, SEL, id))objc_msgSend)(ws, open, bundleID);
+    if ([ws respondsToSelector:open] && ((BOOL (*)(id, SEL, id))objc_msgSend)(ws, open, bundleID)) {
+        return YES;
+    }
+    dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices", RTLD_LAZY);
+    Class Svc = objc_getClass("FBSOpenApplicationService");
+    SEL epSel = sel_registerName("serviceWithDefaultShellEndpoint");
+    SEL openSel = sel_registerName("openApplication:withOptions:completion:");
+    if (Svc && [Svc respondsToSelector:epSel]) {
+        id svc = ((id (*)(Class, SEL))objc_msgSend)(Svc, epSel);
+        if (svc && [svc respondsToSelector:openSel]) {
+            __block BOOL opened = NO;
+            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+            ((void (*)(id, SEL, id, id, void (^)(id, NSError *)))objc_msgSend)(
+                svc, openSel, bundleID, nil, ^(id proc, NSError *err) {
+                    opened = (proc != nil && err == nil);
+                    dispatch_semaphore_signal(sem);
+                });
+            dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+            if (opened) return YES;
+        }
+    }
+    return NO;
 }

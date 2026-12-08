@@ -2,6 +2,9 @@
  * kernel at DRAM base + text_offset, ramdisk beside it, device tree patched with the ramdisk range. */
 #include "a21s.h"
 #include "libfdt/libfdt.h"
+#define Z_SOLO 1
+#define Z_PREFIX 1
+#include "zlib/zlib.h"
 
 static u64 align_up(u64 v, u64 a) { return (v + a - 1) / a * a; }
 
@@ -72,7 +75,19 @@ void append_log_to_loaded_ramdisk(void *dtb) {
     else fdt_setprop_inplace_u32(dtb, chosen, "linux,initrd-end", (u32)end);
 }
 
+static u64 s1_zheap = WORK_BASE + 0x400000UL;
+static voidpf s1_zalloc(voidpf opaque, uInt items, uInt size) {
+    (void)opaque;
+    u64 need = ((u64)items * (u64)size + 15ULL) & ~15ULL;
+    u64 p = s1_zheap;
+    if (p + need > WORK_BASE + 0x1000000UL) return 0;
+    s1_zheap += need;
+    return (voidpf)p;
+}
+static void s1_zfree(voidpf opaque, voidpf addr) { (void)opaque; (void)addr; }
+
 void jump_kernel(u64 entry, u64 dtb) {
+    asm volatile("dc civac, %0\n add x4, %0, #64\n dc civac, x4\n" :: "r"(entry) : "x4", "memory");
     asm volatile("dsb sy\n ic iallu\n dsb sy\n isb\n"
                  "mov x0, %1\n mov x1, xzr\n mov x2, xzr\n mov x3, xzr\n br %0\n" :: "r"(entry), "r"(dtb) : "x0", "x1", "x2", "x3");
     for (;;) ;
@@ -92,6 +107,25 @@ int boot_android_image(struct part *p, int recovery_mode, void *dtb) {
     kprintf("boot: loading kernel...\n");
     rc = mmc_read(p->first + koff / 512, (h->ksize + 511) / 512, (void *)KERNEL_ADDR);
     if (rc) { kprintf("boot: kernel read rc=%d\n", rc); return rc; }
+    if (((const u8 *)KERNEL_ADDR)[0] == 0x1f && ((const u8 *)KERNEL_ADDR)[1] == 0x8b) {
+        kprintf("boot: decompressing Image.gz (%u bytes)...\n", h->ksize);
+        u8 *gz_src = (u8 *)0xF0000000UL;
+        memcpy(gz_src, (const void *)KERNEL_ADDR, h->ksize);
+        s1_zheap = WORK_BASE + 0x400000UL;
+        z_stream zs;
+        memset(&zs, 0, sizeof(zs));
+        zs.zalloc = s1_zalloc;
+        zs.zfree = s1_zfree;
+        zs.next_in = gz_src;
+        zs.avail_in = h->ksize;
+        zs.next_out = (u8 *)KERNEL_ADDR;
+        zs.avail_out = 0x3c00000U;
+        if (inflateInit2(&zs, 16 + MAX_WBITS) != Z_OK) { kprintf("boot: inflateInit2 failed\n"); return -32; }
+        int zrc = inflate(&zs, Z_FINISH);
+        inflateEnd(&zs);
+        if (zrc != Z_STREAM_END) { kprintf("boot: gunzip failed (%d)\n", zrc); return -33; }
+        kprintf("boot: Image.gz unpacked to %lu bytes\n", (unsigned long)zs.total_out);
+    }
     kprintf("boot: loading ramdisk...\n");
     rc = mmc_read(p->first + roff / 512, (h->rsize + 511) / 512, (void *)RAMDISK_ADDR);
     if (rc) { kprintf("boot: ramdisk read rc=%d\n", rc); return rc; }

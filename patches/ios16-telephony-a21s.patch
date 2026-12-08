@@ -1,5 +1,5 @@
 diff --git a/configs/a21s_defconfig b/configs/a21s_defconfig
-index e59d84e..b813008 100644
+index e59d84e8..b813008b 100644
 --- a/configs/a21s_defconfig
 +++ b/configs/a21s_defconfig
 @@ -4,7 +4,7 @@ CONFIG_CPUS=7
@@ -36,7 +36,7 @@ index e59d84e..b813008 100644
 +CONFIG_HAKIOS_BATTERY=y
 +CONFIG_HAKIOS_S6E3HA8=y
 diff --git a/drivers/audio/hakios.audio.c b/drivers/audio/hakios.audio.c
-index 04ab0c2..3a13869 100644
+index 04ab0c23..3a138697 100644
 --- a/drivers/audio/hakios.audio.c
 +++ b/drivers/audio/hakios.audio.c
 @@ -376,7 +376,7 @@ hakios_audio_volume_held(uint32_t *below, bool *muted, uint32_t *generation)
@@ -58,7 +58,7 @@ index 04ab0c2..3a13869 100644
  static int
  input_open_strict(dev_t dev, int flags, int type, struct proc *p)
 diff --git a/drivers/camera/hakios.torch.c b/drivers/camera/hakios.torch.c
-index 0d0225b..50054f9 100644
+index 0d0225b2..50054f9b 100644
 --- a/drivers/camera/hakios.torch.c
 +++ b/drivers/camera/hakios.torch.c
 @@ -1,77 +1,77 @@
@@ -1154,7 +1154,7 @@ index 0d0225b..50054f9 100644
 +	}
  }
 diff --git a/drivers/core/hakios.exec.c b/drivers/core/hakios.exec.c
-index aa1193b..c70a1ef 100644
+index aa1193b0..c70a1ef9 100644
 --- a/drivers/core/hakios.exec.c
 +++ b/drivers/core/hakios.exec.c
 @@ -93,7 +93,7 @@ hakios_exec_applog_path(int fd, const char *path)
@@ -1167,7 +1167,7 @@ index aa1193b..c70a1ef 100644
      "LIBRARY NAME... [; LIBRARY NAME...]: programs started with the library inserted");
  
 diff --git a/drivers/display/panel/hakios.backlight.cpp b/drivers/display/panel/hakios.backlight.cpp
-index 1e8b2be..117d5c8 100644
+index 1e8b2be6..117d5c82 100644
 --- a/drivers/display/panel/hakios.backlight.cpp
 +++ b/drivers/display/panel/hakios.backlight.cpp
 @@ -35,6 +35,7 @@
@@ -1218,7 +1218,7 @@ index 1e8b2be..117d5c8 100644
  	IOLog("AppleARMBacklight: published (backlight=%u: %s); panel driver: %s\n", gBacklightStep,
  	    gBacklightStep >= 2 ? "brightness taken" : "keys only said", gPanelName != NULL ? gPanelName : "none (yet)");
 diff --git a/drivers/display/panel/hakios.s6e3ha8.c b/drivers/display/panel/hakios.s6e3ha8.c
-index 806ade7..97d9eda 100644
+index 806ade76..97d9edac 100644
 --- a/drivers/display/panel/hakios.s6e3ha8.c
 +++ b/drivers/display/panel/hakios.s6e3ha8.c
 @@ -1,109 +1,12 @@
@@ -2248,7 +2248,7 @@ index 806ade7..97d9eda 100644
  	}
  }
 diff --git a/drivers/haptic/hakios.haptic.c b/drivers/haptic/hakios.haptic.c
-index 741d0d5..8c4f3a0 100644
+index 741d0d5c..8c4f3a0e 100644
 --- a/drivers/haptic/hakios.haptic.c
 +++ b/drivers/haptic/hakios.haptic.c
 @@ -1,74 +1,75 @@
@@ -3519,7 +3519,7 @@ index 741d0d5..8c4f3a0 100644
  	}
  }
 diff --git a/drivers/input/hakios.input.c b/drivers/input/hakios.input.c
-index 049d4ba..d21667c 100644
+index 049d4ba0..d21667c5 100644
 --- a/drivers/input/hakios.input.c
 +++ b/drivers/input/hakios.input.c
 @@ -30,6 +30,7 @@
@@ -3614,7 +3614,7 @@ index 049d4ba..d21667c 100644
  				touch_post(e.type, e.finger, px * 65535u / 719u, py * 65535u / 1599u, true, 0);
 diff --git a/drivers/modem/hakios.cp_control.h b/drivers/modem/hakios.cp_control.h
 new file mode 100644
-index 0000000..0a0694c
+index 00000000..0a0694cd
 --- /dev/null
 +++ b/drivers/modem/hakios.cp_control.h
 @@ -0,0 +1,41 @@
@@ -3660,7 +3660,7 @@ index 0000000..0a0694c
 +_Static_assert(sizeof(struct hakios_cp_control_event) == 540, "CP event ABI");
 +#endif
 diff --git a/drivers/modem/hakios.shannon.c b/drivers/modem/hakios.shannon.c
-index 30b8b41..ac3b0bc 100644
+index 6a2a6951..53e9eb17 100644
 --- a/drivers/modem/hakios.shannon.c
 +++ b/drivers/modem/hakios.shannon.c
 @@ -158,6 +158,7 @@
@@ -3671,29 +3671,1104 @@ index 30b8b41..ac3b0bc 100644
  #include <sys/hakios.physmap.h>
  #include <sys/kauth.h>
  #include <sys/sysctl.h>
-@@ -1618,12 +1619,14 @@ fmt_received(uint8_t ch, const uint8_t *m, uint32_t n)
- 		    m[9] == 7 ? "HOME (SMS/PS)" : m[9] == 8 ? "ROAMING (SMS/PS)" : "?");
- 		if (m[8] == 2) {
- 			cp.reg_cs = m[9];
--		} else {
+@@ -175,32 +176,47 @@
+ #include <sys/kpi_socket.h>
+ #include <sys/sockio.h>
+ #include <sys/socket.h>
++#include "hakios.cp_control.h"
+ 
+ /* ---- addresses ---- */
+ 
+-#define CP_MEM_PA               0xF0000000ULL   /* the device tree's "modem_if" */
+-#define CP_MEM_BYTES            0x09200000ULL
+-#define CP_IPC_OFFSET           0x08000000u     /* the device tree's; the image's table is checked against it */
+-#define CP_IPC_BYTES            0x00500000u
+-#define CP_PMU_PA               0x14060000UL
+-#define CP_PMU_BYTES            0x4000
+-#define CP_MBOX_PA              0x14170000UL
+-#define CP_CFG_PA               0x14820000UL    /* AP2CP_CFG */
+-#define CP_GICD_PA              0x10100000UL    /* the interrupt controller: one "pending" word read, nothing else */
+-
+-#define PMU_CP_CTRL_NS          0x0030          /* through the SMC */
+-#define PMU_CP_CTRL_S           0x0034          /* through the SMC */
++/* ---- addresses (Samsung Galaxy A21s / SM-A217F, Exynos 850 / S5E3830, Shannon s318ap) ---- */
++
++#define CP_MEM_PA               0xD0000000ULL   /* fdt.dts cp_rmem (136 MiB reserved outside XNU RAM) */
++#define CP_MEM_BYTES            0x08800000ULL
++#define CP_IPC_OFFSET           0x07000000u     /* cp_shmem: CP 0..0x6900000, VSS +0x6900000, IPC +0x7000000 */
++#define CP_IPC_BYTES            0x00800000u
++#define CP_PMU_PA               0x11860000UL    /* pmu_system_controller@11860000 */
++#define CP_PMU_BYTES            0x10000
++#define CP_I3C_PA               0x11A50000UL    /* acpm_mfd_bus / VGPIO_TX_MONITOR (+0x1700 bit 29) */
++#define CP_MBOX_PA              0x11920000UL    /* cp_mailbox@11920000 */
++#define CP_CFG_PA               0x14020000UL    /* cpif ap2cp_cfg_addr */
++#define CP_GICD_PA              0x12A01000UL    /* GIC-400 Distributor (RESET_REQ SPI 0xbe = INTID 222) */
++
++/* Exynos 850 (S5E3830) Unified PMU Subsystem Sequencer for CP (0x3000; GNSS=0x3080, WLBT=0x3100).
++ * NOTE: CP_CTRL_S (0x3014) and CP_CTRL_NS (0x3090) are TZPC secure-only on Exynos 850 — access ONLY via SMC_CP! */
+ #define PMU_CP_STAT             0x0038
+-#define PMU_CENTRAL_SEQ_CP_CFG  0x0280
+-#define PMU_CENTRAL_SEQ_CP_STAT 0x0284
+-#define PMU_RESET_SEQ_STAT      0x0504
+-#define PMU_CP_PWR_FIRST        0x1320          /* RESET_AHEAD, CLEANY_BUS, LOGIC_RESET, TCXO_GATE, DISABLE_ISO, RESET_ISO, DUMP_PC */
+-#define PMU_CLEANY_BUS_CP_CFG   0x3920
+-#define PMU_CLEANY_BUS_CP_STAT  0x3924
+-
+-#define NS_PWRON                (1u << 1)
+-#define NS_RESET_SET            (1u << 2)
+-#define NS_DUMP_PC_NO_PG        (1u << 17)
++#define PMU_CP_CONFIGURATION    0x3000          /* [0] LOCAL_PWR_CFG: 0 power down / reset, 1 power on */
++#define PMU_CP_STATUS           0x3004          /* [0] 0 power down, 1 power on */
++#define PMU_CP_STATES           0x3008          /* [7:0] 0x00 reset, 0x10 power up, 0x80 power down */
++#define PMU_CP_OPTION           0x300C          /* [3] CP_OPTION_DATA */
++#define PMU_CP_OUT              0x3020          /* [16] DUMP_PC_NO_PG */
++#define PMU_CP_IN               0x3024          /* [4] BUS_READY */
++#define PMU_CP_INT_EN           0x3044          /* [3] RESET_REQ_EN, [5] WDT_REQ_EN */
++#define PMU_MIF_CTRL            0x3810          /* [0] MIF_CTRL ready */
++#define PMU_TOP_OUT             0x3920          /* [1] PWRRGTON_CP */
++#define PMU_TCXO_BUF_CTRL       0x3B78          /* [0] TCXO_BUF_CTRL */
++
++#define CP_LOCAL_PWR_CFG        (1u << 0)
++#define CP_OPTION_DATA          (1u << 3)
++#define CP_OUT_DUMP_PC_NO_PG    (1u << 16)
++#define CP_IN_BUS_READY         (1u << 4)
++#define CP_INT_RESET_WDT_EN     ((1u << 3) | (1u << 5))
++#define CP_ACTIVE_EN            (1u << 5)
++#define CP_ACTIVE_CLR           (1u << 6)
++#define TOP_PWRRGTON_CP         (1u << 1)
++#define VGPIO_TX_MONITOR        0x1700u
++#define VGPIO_TX_MON_BIT29      (1u << 29)
+ #define S_START                 (1u << 3)
+ 
+ #define MBOX_MCUCTLR            0x00
+@@ -273,6 +289,7 @@
+ #define CH_FMT                  235
+ #define CH_RFS                  245
+ #define DATA_CID                1               /* the one data context this driver ever defines */
++#define IMS_CID                 2               /* secondary VoLTE/IMS context on pdp_ip1 (ch 11) */
+ 
+ /* the channels of this phone's device tree that get a ring, in its order (the ones for other regions left out) */
+ static const struct ring_cfg {
+@@ -287,8 +304,9 @@ static const struct ring_cfg {
+ 	{ 1, 32, 2048, 64, 2048, "csd" },
+ 	{ 25, 16, 2048, 16, 2048, "router" },
+ 	{ 28, 16, 2048, 128, 2048, "dm0" },
+-	{ 10, 256, 2048, 256, 2048, "data, high priority" },
+-	{ 11, 512, 2048, 2048, 8, "data" },     /* its downlink ring holds addresses of ZMC buffers: none given here */
++	{ 244, 16, 2048, 32, 2048, "loopback0" },
++	{ 10, 256, 2048, 1024, 2048, "data, high priority" },
++	{ 11, 512, 2048, 1024, 2048, "data" },   /* s318ap multipdp: plain 2048-byte SBD buffers both ways */
+ };
+ #define NRINGS                  (sizeof(ring_cfgs) / sizeof(ring_cfgs[0]))
+ 
+@@ -307,7 +325,7 @@ struct toc_entry {
+ static struct {
+ 	uint32_t stage;                 /* cp=N */
+ 	volatile uint32_t state;
+-	vm_offset_t pmu, mbox, cfg, gicd, mem;
++	vm_offset_t pmu, i3c, mbox, cfg, gicd, mem;
+ 	uint8_t *ipc;
+ 	struct toc_entry toc[16];
+ 	uint32_t ntoc;
+@@ -319,8 +337,11 @@ static struct {
+ 	bool link_acked;                /* the CP has taken INIT_END: it no longer repeats PHONE_START */
+ 	bool version_answered, bands_asked;
+ 	/* stage 5 */
+-	int sim_status;                 /* the SIM's last status byte, -1 none yet */
+-	int reg_state;                  /* the last registration state reported, -1 none yet */
++	uint32_t fmt_ring;              /* 1 = ipc0 (CH_FMT 235, slot 1), 2 = ipc1 (236, slot 2) */
++	int sim_status, sim2_status;    /* SIM status bytes for slot 1 and slot 2, -1 none yet */
++	bool nosim_standby;             /* cp_if=1: modem stays online in low-power standby while SIM tray is empty */
++	int reg_state;                  /* effective registration state across CS/PS, -1 none yet */
++	int reg_cs, reg_ps;             /* per-domain registration states (SIPC v4.1: domain 2 CS, domain 3 PS), -1 none yet */
+ 	bool normal_asked, back_asked;  /* "normal" was asked for; then "low power" again */
+ 	uint64_t normal_ms, registered_ms, back_ms, sim_ms;
+ 	uint32_t reg_changes, signals, writes_dropped;
+@@ -378,6 +399,145 @@ SYSCTL_NODE(_kern_hakios, OID_AUTO, cp, CTLFLAG_RW | CTLFLAG_LOCKED, 0, "the Gal
+ SYSCTL_INT(_kern_hakios_cp, OID_AUTO, state, CTLFLAG_RD | CTLFLAG_KERN | CTLFLAG_LOCKED, &cp_state_out, 0, "the stage reached (1 looked, 2 loaded and checked, 3 the CP up, 4 the link up), 100 + the stage that failed, 200 stopped");
+ SYSCTL_INT(_kern_hakios_cp, OID_AUTO, go, CTLFLAG_RW | CTLFLAG_KERN | CTLFLAG_LOCKED, &cp_go, 0, "set: 1 the state printed, 2 the CP stopped, 3 the version asked");
+ 
++/* Root-only call/SMS transport. Only the modem thread touches FMT sequences and
++ * hardware rings. Sysctl handlers queue requests and copy events under this lock.
++ * Reserve one event slot for every accepted request, including the in-flight one,
++ * so incoming traffic cannot discard its TX completion. No payload is logged. */
++#define CP_CONTROL_TX_COUNT 8u
++#define CP_CONTROL_EVENT_COUNT 128u
++static LCK_GRP_DECLARE(cp_control_lck_grp, "hakios.cp.control");
++static LCK_MTX_DECLARE(cp_control_lock, &cp_control_lck_grp);
++static struct {
++    struct hakios_cp_control_tx tx[CP_CONTROL_TX_COUNT];
++    struct hakios_cp_control_event events[CP_CONTROL_EVENT_COUNT];
++    uint32_t tx_head, tx_count, event_head, event_count, dropped;
++    bool accepting, in_flight;
++} cp_control;
++/* Modem-thread-only correlation, invalidated on EVERY FMT sequence reuse. */
++static struct {
++    uint32_t request_id;
++    uint8_t group, index;
++} cp_control_ids[2][256];
++
++static bool
++cp_control_group(uint8_t group)
++{
++    return group == 0x02 || group == 0x04 || group == 0x05 || group == 0x08 ||
++        group == 0x09 || group == 0x0a || group == 0x0d || group == 0x16;
++}
++
++static int
++cp_control_tx_sysctl SYSCTL_HANDLER_ARGS
++{
++#pragma unused(oidp, arg1, arg2)
++    struct hakios_cp_control_tx tx;
++    int error;
++
++    if (!kauth_cred_issuser(kauth_cred_get())) return EPERM;
++    if (req->newptr == USER_ADDR_NULL || req->newlen != sizeof(tx)) return EINVAL;
++    if ((error = SYSCTL_IN(req, &tx, sizeof(tx))) != 0) return error;
++    if (tx.version != HAKIOS_CP_CONTROL_VERSION || tx.request_id == 0 ||
++        tx.reserved != 0 || tx.slot > 2 || tx.length > sizeof(tx.data) ||
++        !cp_control_group(tx.group) || tx.index == 0 || tx.type < 1 || tx.type > 4) {
++        bzero(&tx, sizeof(tx));
++        return EINVAL;
++    }
++    /* Do not retain bytes beyond the declared payload from the caller. */
++    bzero(tx.data + tx.length, sizeof(tx.data) - tx.length);
++    lck_mtx_lock(&cp_control_lock);
++    if (!cp_control.accepting) error = ENETDOWN;
++    else if (cp_control.tx_count == CP_CONTROL_TX_COUNT ||
++        cp_control.event_count + cp_control.tx_count + cp_control.in_flight >= CP_CONTROL_EVENT_COUNT) error = ENOBUFS;
++    else {
++        cp_control.tx[(cp_control.tx_head + cp_control.tx_count) % CP_CONTROL_TX_COUNT] = tx;
++        cp_control.tx_count++;
++        error = 0;
++    }
++    lck_mtx_unlock(&cp_control_lock);
++    bzero(&tx, sizeof(tx));
++    return error;
++}
++
++static int
++cp_control_rx_sysctl SYSCTL_HANDLER_ARGS
++{
++#pragma unused(oidp, arg1, arg2)
++    int error;
++
++    if (!kauth_cred_issuser(kauth_cred_get())) return EPERM;
++    if (req->newptr != USER_ADDR_NULL) return EPERM;
++    lck_mtx_lock(&cp_control_lock);
++    /* EAGAIN is reserved by XNU userland_sysctl(), which silently retries it
++     * inside the kernel. Returning it here would spin forever on an empty queue
++     * and prevent even SIGKILL from completing. ENOMSG is the pollable empty state. */
++    if (cp_control.event_count == 0) error = ENOMSG;
++    else {
++        struct hakios_cp_control_event *event = &cp_control.events[cp_control.event_head];
++        event->dropped = cp_control.dropped;
++        error = SYSCTL_OUT(req, event, sizeof(*event));
++        if (error == 0 && req->oldptr != USER_ADDR_NULL) {
++            bzero(event, sizeof(*event));
++            cp_control.event_head = (cp_control.event_head + 1) % CP_CONTROL_EVENT_COUNT;
++            cp_control.event_count--;
++        }
++    }
++    lck_mtx_unlock(&cp_control_lock);
++    return error;
++}
++
++SYSCTL_PROC(_kern_hakios_cp, OID_AUTO, tx, CTLTYPE_OPAQUE | CTLFLAG_WR | CTLFLAG_LOCKED,
++    NULL, 0, cp_control_tx_sysctl, "S,hakios_cp_control_tx", "root-only bounded call/SMS request queue; never retransmits");
++SYSCTL_PROC(_kern_hakios_cp, OID_AUTO, rx, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
++    NULL, 0, cp_control_rx_sysctl, "S,hakios_cp_control_event", "root-only call/SMS events; size query does not consume");
++
++/* The caller holds cp_control_lock and has reserved space for a TX event. */
++static void
++cp_control_event_locked(const struct hakios_cp_control_event *event)
++{
++    cp_control.events[(cp_control.event_head + cp_control.event_count) % CP_CONTROL_EVENT_COUNT] = *event;
++    cp_control.event_count++;
++}
++
++/* A response or notification from FMT, called only on the modem thread. */
++static void
++cp_control_received(uint8_t ch, const uint8_t *m, uint32_t n)
++{
++    struct hakios_cp_control_event event;
++    uint16_t len;
++    uint8_t group, index, type, slot;
++
++    if (n < 7 || (ch != CH_FMT && ch != 236)) return;
++    memcpy(&len, m, sizeof(len));
++    if (len < 7 || len > n) return;
++    group = m[4]; index = m[5]; type = m[6];
++    if (!cp_control_group(group) && !(group == 0x80 && len >= 12 && cp_control_group(m[7]))) return;
++    if ((group == 0x05 || group == 0x08 || group == 0x09 || group == 0x0a) && type != 2) return;
++    if (group == 0x0d && type != 2 && index != 0x09 && index != 0x10) return;
++    slot = ch == CH_FMT ? 1 : 2;
++    bzero(&event, sizeof(event));
++    event.version = HAKIOS_CP_CONTROL_VERSION;
++    event.kind = HAKIOS_CP_EVENT_RX;
++    event.group = group; event.index = index; event.type = type;
++    event.slot = slot; event.mseq = m[2]; event.aseq = m[3];
++    event.wire_length = len - 7;
++    event.length = MIN(event.wire_length, sizeof(event.data));
++    if (event.length != event.wire_length) event.error = EMSGSIZE;
++    if (type == 2) {
++        uint8_t expected_group = group == 0x80 ? m[7] : group;
++        uint8_t expected_index = group == 0x80 ? m[8] : index;
++        if (cp_control_ids[slot - 1][m[3]].group == expected_group &&
++            cp_control_ids[slot - 1][m[3]].index == expected_index)
++            event.request_id = cp_control_ids[slot - 1][m[3]].request_id;
++    }
++    memcpy(event.data, m + 7, event.length);
++    lck_mtx_lock(&cp_control_lock);
++    if (cp_control.event_count + cp_control.tx_count + cp_control.in_flight < CP_CONTROL_EVENT_COUNT)
++        cp_control_event_locked(&event);
++    else cp_control.dropped++;
++    lck_mtx_unlock(&cp_control_lock);
++    bzero(&event, sizeof(event));
++}
++
+ /* ---- small things ---- */
+ 
+ static inline uint32_t
+@@ -454,11 +614,28 @@ smc_error(uint32_t e)
+ 		"ASP enable failed", "ASP disable failed", "CP not working", "CP already working", "CP already in dump mode",
+ 		"not a valid magic", "CP should be disabled", "CP memory already enabled", "window already set",
+ 		"failed to set the window", "invalid CP base", "corrupted CP memory information",
++		"while checking signature", "not while checking signature", "invalid state", "invalid state 2",
++		"signature check error",
+ 	};
+ 
+ 	return e < sizeof(names) / sizeof(names[0]) ? names[e] : "not one of the listed errors";
+ }
+ 
++static uint32_t
++smc_cp_call(uint64_t mode, uint64_t p1, uint64_t p2)
++{
++	uint32_t ans;
++	uint32_t cont = 0;
++
++	smc(SMC_SSS_CLK, 0, 0, 0);
++	ans = (uint32_t)smc(SMC_CP, mode, p1, p2);
++	while (ans == 0x100u && cont++ < 4096) {
++		ans = (uint32_t)smc(SMC_CP, 8, 0, 0);
++	}
++	smc(SMC_SSS_CLK, 1, 0, 0);
++	return ans;
++}
++
+ /* one of the two secure words: false if the secure world would not say */
+ static bool
+ secure_read(uint32_t which, uint32_t *value)
+@@ -517,7 +694,8 @@ pmu_wait(uint32_t off, uint32_t mask, uint32_t want, uint32_t ms, const char *na
+ static bool
+ cp_irq_pending(void)
+ {
+-	return cp.gicd != 0 && (rd(cp.gicd, 0x238) & (1u << 28)) != 0;       /* GICD_ISPENDR14 (0x1238), bit 28 */
++	/* GIC-400 GICD_ISPENDR(222 / 32) = +0x218, bit 30 (RESET_REQ SPI 0xbe = 190 -> INTID 222) */
++	return cp.gicd != 0 && (rd(cp.gicd, 0x218) & (1u << 30)) != 0;
+ }
+ 
+ static void
+@@ -588,20 +766,14 @@ look_pmu(const char *when)
+ 	uint32_t ns = 0, s = 0;
+ 	bool have_ns = secure_read(SMC_CP_REG_NS, &ns), have_s = secure_read(SMC_CP_REG_S, &s);
+ 
+-	say("cp: PMU %s: CP_STAT %#x, CENTRAL_SEQ_CP config %#x status %#x, RESET_SEQUENCER_STATUS %#x, CLEANY_BUS_CP "
+-	    "config %#x status %#x\n", when, rd(cp.pmu, PMU_CP_STAT), rd(cp.pmu, PMU_CENTRAL_SEQ_CP_CFG),
+-	    rd(cp.pmu, PMU_CENTRAL_SEQ_CP_STAT), rd(cp.pmu, PMU_RESET_SEQ_STAT), rd(cp.pmu, PMU_CLEANY_BUS_CP_CFG),
+-	    rd(cp.pmu, PMU_CLEANY_BUS_CP_STAT));
+-	say("cp: PMU %s: the CP's power-down words 0x1320-0x1338: %#x %#x %#x %#x %#x %#x %#x\n", when,
+-	    rd(cp.pmu, 0x1320), rd(cp.pmu, 0x1324), rd(cp.pmu, 0x1328), rd(cp.pmu, 0x132c), rd(cp.pmu, 0x1330),
+-	    rd(cp.pmu, 0x1334), rd(cp.pmu, 0x1338));
+-	if (have_ns && have_s) {
+-		say("cp: PMU %s: the secure words: CP_CTRL_NS %#x, CP_CTRL_S %#x; the CP's interrupt %s\n", when, ns, s,
+-		    cp_irq_pending() ? "pending" : "not pending");
++	say("cp: PMU %s: CFG=%#x STATUS=%#x STATES=%#x OPT=%#x OUT=%#x IN=%#x INT_EN=%#x MIF=%#x TOP_OUT=%#x TCXO=%#x CP_STAT=%#x\n",
++	    when, rd(cp.pmu, PMU_CP_CONFIGURATION), rd(cp.pmu, PMU_CP_STATUS), rd(cp.pmu, PMU_CP_STATES),
++	    rd(cp.pmu, PMU_CP_OPTION), rd(cp.pmu, PMU_CP_OUT), rd(cp.pmu, PMU_CP_IN), rd(cp.pmu, PMU_CP_INT_EN),
++	    rd(cp.pmu, PMU_MIF_CTRL), rd(cp.pmu, PMU_TOP_OUT), rd(cp.pmu, PMU_TCXO_BUF_CTRL), rd(cp.pmu, PMU_CP_STAT));
++	if (have_ns || have_s) {
++		say("cp: PMU %s: SMC secure words: NS(%d)=%#x S(%d)=%#x; irq %s\n", when,
++		    have_ns, ns, have_s, s, cp_irq_pending() ? "pending" : "not pending");
+ 	}
+-	/* AP2CP_CFG is NOT read here: it is in the CP's own power domain, and reading it before that domain was ever
+-	 * started, while the CP is held in reset, or while the running CP has put itself to sleep is a bus error (seen
+-	 * three times: an SError panic). It is touched once, at the start, as Samsung's driver does. */
+ }
+ 
+ static void
+@@ -639,7 +811,7 @@ look_mem(void)
+ 	    "left there by the boot loader)\n", m[0], m[1], m[2], m[3], m[0xa0 / 4], m[0x2a0 / 4]);
+ 	say("cp: the CP's memory as found: bytes not zero in the first 64 KB %u, in MAIN's first MB %u, in the NV place %u "
+ 	    "of 1048576, in the IPC memory's first 64 KB %u; IPC magic %#x access %#x\n", not_zero(0, 0x10000),
+-	    not_zero(0x10000, 0x100000), not_zero(0x4900000, 0x100000), not_zero(CP_IPC_OFFSET, 0x10000),
++	    not_zero(0x10000, 0x100000), not_zero(0x6300000, 0x100000), not_zero(CP_IPC_OFFSET, 0x10000),
+ 	    ipc_rd32(IPC_MAGIC), ipc_rd32(IPC_ACCESS));
+ }
+ 
+@@ -740,25 +912,64 @@ read_toc(void)
+ static bool
+ cp_power_first(void)
+ {
+-	uint32_t seq = rd(cp.pmu, PMU_RESET_SEQ_STAT) & 7;
+-
+-	if (seq != 0) {
+-		say("cp: the CP's power domain was started before us (RESET_SEQUENCER_STATUS %u): left as it is\n", seq);
+-		return true;
+-	}
+-	say("cp: the CP's power domain has never been started in this boot: starting it (Samsung's \"cp_init\")\n");
+-	if (!secure_update(SMC_CP_REG_NS, 0, NS_PWRON, "power on") || !secure_update(SMC_CP_REG_S, 0, S_START, "start")) {
+-		return false;
+-	}
+-	delay(1024);
+-	if (!pmu_wait(PMU_RESET_SEQ_STAT, 7, 5, 500, "RESET_SEQUENCER_STATUS")) {
+-		return false;
+-	}
+-	for (uint32_t i = 0; i < 500 && !cp_irq_pending(); i++) {
+-		IOSleep(1);
++	/* Exynos 850 (S5E3830) exact GPL pmucal_cp_exynos3830 + modem_ctrl_s5000ap sequence:
++	 * power CP subsystem + bus ready while CPU remains halted until AP2CP_CFG=1 after EL3 verification. */
++	if ((rd(cp.pmu, PMU_CP_STATUS) & CP_LOCAL_PWR_CFG) == 0) {
++		say("cp: cold CP PMU init (STATUS=%#x STATES=%#x)\n",
++		    rd(cp.pmu, PMU_CP_STATUS), rd(cp.pmu, PMU_CP_STATES));
++		wr(cp.pmu, PMU_CP_OUT, rd(cp.pmu, PMU_CP_OUT) & ~CP_OUT_DUMP_PC_NO_PG);
++		(void)secure_update(SMC_CP_REG_S, 0, S_START, "CP_START");
++		wr(cp.pmu, PMU_CP_OPTION, rd(cp.pmu, PMU_CP_OPTION) | CP_OPTION_DATA);
++		delay(10);
++		wr(cp.pmu, PMU_TOP_OUT, rd(cp.pmu, PMU_TOP_OUT) | TOP_PWRRGTON_CP);
++		if (cp.i3c != 0) {
++			uint64_t until = now_ms() + 300;
++			while ((rd(cp.i3c, VGPIO_TX_MONITOR) & VGPIO_TX_MON_BIT29) == 0 && now_ms() < until) {
++				IOSleep(1);
++			}
++			say("cp: TOP_OUT=%#x VGPIO_TX_MONITOR=%#x\n", rd(cp.pmu, PMU_TOP_OUT), rd(cp.i3c, VGPIO_TX_MONITOR));
++		}
++		delay(1000);
++		wr(cp.pmu, PMU_CP_CONFIGURATION, rd(cp.pmu, PMU_CP_CONFIGURATION) | CP_LOCAL_PWR_CFG);
++		if (!pmu_wait(PMU_CP_STATUS, CP_LOCAL_PWR_CFG, CP_LOCAL_PWR_CFG, 500, "CP_STATUS(on)")) {
++			return false;
++		}
++		(void)pmu_wait(PMU_CP_IN, CP_IN_BUS_READY, CP_IN_BUS_READY, 500, "CP_IN(BUS_READY)");
++	} else {
++		say("cp: warm CP PMU reset (STATUS=%#x STATES=%#x)\n",
++		    rd(cp.pmu, PMU_CP_STATUS), rd(cp.pmu, PMU_CP_STATES));
++		mbox_raise(INT_AP_WAKEUP);
++		IOSleep(6);
++		wr(cp.mbox, MBOX_INTMR0, 0xffff0000u);
++		wr(cp.mbox, MBOX_INTCR0, 0xffff0000u);
++		wr(cp.pmu, PMU_CP_OUT, rd(cp.pmu, PMU_CP_OUT) & ~CP_OUT_DUMP_PC_NO_PG);
++		wr(cp.pmu, PMU_CP_CONFIGURATION, rd(cp.pmu, PMU_CP_CONFIGURATION) & ~CP_LOCAL_PWR_CFG);
++		if (!pmu_wait(PMU_CP_STATUS, CP_LOCAL_PWR_CFG, 0, 500, "CP_STATUS(off)")) {
++			return false;
++		}
++		IOSleep(6);
++		(void)secure_update(SMC_CP_REG_S, 0, S_START, "CP_START");
++		wr(cp.pmu, PMU_CP_OPTION, rd(cp.pmu, PMU_CP_OPTION) | CP_OPTION_DATA);
++		(void)pmu_wait(PMU_MIF_CTRL, 1u, 1u, 500, "MIF_CTRL");
++		wr(cp.pmu, PMU_TCXO_BUF_CTRL, rd(cp.pmu, PMU_TCXO_BUF_CTRL) | 1u);
++		wr(cp.pmu, PMU_TOP_OUT, rd(cp.pmu, PMU_TOP_OUT) | TOP_PWRRGTON_CP);
++		if (cp.i3c != 0) {
++			uint64_t until = now_ms() + 300;
++			while ((rd(cp.i3c, VGPIO_TX_MONITOR) & VGPIO_TX_MON_BIT29) == 0 && now_ms() < until) {
++				IOSleep(1);
++			}
++			say("cp: TOP_OUT=%#x VGPIO_TX_MONITOR=%#x\n", rd(cp.pmu, PMU_TOP_OUT), rd(cp.i3c, VGPIO_TX_MONITOR));
++		}
++		delay(1000);
++		wr(cp.pmu, PMU_CP_CONFIGURATION, rd(cp.pmu, PMU_CP_CONFIGURATION) | CP_LOCAL_PWR_CFG);
++		if (!pmu_wait(PMU_CP_STATUS, CP_LOCAL_PWR_CFG, CP_LOCAL_PWR_CFG, 500, "CP_STATUS(on)")) {
++			return false;
++		}
++		wr(cp.pmu, PMU_CP_INT_EN, rd(cp.pmu, PMU_CP_INT_EN) | CP_INT_RESET_WDT_EN);
++		(void)pmu_wait(PMU_CP_IN, CP_IN_BUS_READY, CP_IN_BUS_READY, 500, "CP_IN(BUS_READY)");
++		wr(cp.mbox, MBOX_MCUCTLR, 1u);
++		delay(20);
+ 	}
+-	say("cp: the CP's power domain is up (RESET_SEQUENCER_STATUS %u), its interrupt %s\n",
+-	    rd(cp.pmu, PMU_RESET_SEQ_STAT) & 7, cp_irq_pending() ? "pending" : "not pending after 500 ms (gone on anyway)");
+ 	return true;
+ }
+ 
+@@ -769,6 +980,7 @@ copy_entry(const struct toc_entry *e)
+ 	uint8_t *dst = (uint8_t *)cp.mem + at;
+ 	uint64_t t0 = now_ms();
+ 	uint32_t crc;
++	bool ok;
+ 
+ 	for (uint32_t done = 0; done < e->size;) {
+ 		uint32_t n = MIN(e->size - done, 1u << 20);
+@@ -781,10 +993,11 @@ copy_entry(const struct toc_entry *e)
+ 		done += n;
+ 	}
+ 	crc = crc32_of(dst, e->size);
++	ok = (e->crc == 0 || crc == e->crc);
+ 	say("cp: %s: %u bytes of RADIO at %#x copied to the CP's memory at %#x in %llu ms; read back, their CRC is %#x, "
+ 	    "the table's %#x: %s\n", e->name, e->size, e->offset, at, now_ms() - t0, crc, e->crc,
+-	    crc == e->crc ? "THE SAME" : "DIFFERENT");
+-	return crc == e->crc;
++	    e->crc == 0 ? "TOC (no CRC)" : ok ? "THE SAME" : "DIFFERENT");
++	return ok;
+ }
+ 
+ /* cp_nv=2: EFS read through hakios_ufs_read_partition, which only reads (bsd/dev/herolte_ufs.c) */
+@@ -892,19 +1105,23 @@ fill_nv(void)
+ static bool
+ load_and_check(void)
+ {
+-	uint32_t answer;
++	uint32_t answer, ans_toc, ans_vss;
+ 	uint64_t mode;
+ 
+ 	if (!cp_power_first()) {
+ 		return false;
+ 	}
+-	smc(SMC_SSS_CLK, 0, 0, 0);
+-	answer = (uint32_t)smc(SMC_CP, 2, 0, 0);
+-	smc(SMC_SSS_CLK, 1, 0, 0);
++	answer = smc_cp_call(2, 0, 0);
+ 	say("cp: the secure world asked to open the CP's memory for loading (mode 2): it answered %#x (%s)\n", answer,
+ 	    smc_error(answer));
+-	/* (Samsung's daemon goes on whatever this answers: "CP not working" is what a CP that never ran gives) */
++	look_mem();
+ 
++	if (cp.toc[0].address >= cp.boot->address &&
++	    (uint64_t)(cp.toc[0].address - cp.boot->address) + cp.toc[0].size <= CP_IPC_OFFSET) {
++		if (!copy_entry(&cp.toc[0])) {
++			return false;
++		}
++	}
+ 	if (!copy_entry(cp.boot) || !copy_entry(cp.main)) {
+ 		say("cp: the image in the CP's memory is not the image in RADIO: the secure world is not asked, nothing started\n");
+ 		return false;
+@@ -921,12 +1138,30 @@ load_and_check(void)
+ 		return false;
+ 	}
+ 
+-	mode = cp.mem_table ? CP_MEM_PA : 0;
+-	smc(SMC_SSS_CLK, 0, 0, 0);
+-	answer = (uint32_t)smc(SMC_CP, mode, cp.boot->size, cp.main->size);
+-	smc(SMC_SSS_CLK, 1, 0, 0);
+-	say("cp: THE SECURE WORLD'S CHECK of the image (mode 0, memory %#llx, BOOT %u bytes, MAIN %u bytes): it answered "
++	/* Exynos 850 cbd (CBD-20220120R1) 3-step EL3 verification: TOC (mode 7), VSS (mode 7), BOOT+MAIN (mode 0) */
++	if (cp.toc[0].address >= cp.boot->address) {
++		uint64_t toc_pa = CP_MEM_PA + (uint64_t)(cp.toc[0].address - cp.boot->address);
++		ans_toc = smc_cp_call(7, toc_pa, cp.toc[0].size);
++		say("cp: EL3 check of TOC (mode 7, pa=%#llx, size=%#x): %#x (%s)\n",
++		    toc_pa, cp.toc[0].size, ans_toc, smc_error(ans_toc));
++	}
++	if (cp.vss != NULL && cp.vss_on) {
++		uint64_t vss_pa = CP_MEM_PA + (uint64_t)(cp.vss->address - cp.boot->address);
++		ans_vss = smc_cp_call(7, vss_pa, cp.vss->size);
++		say("cp: EL3 check of VSS (mode 7, pa=%#llx, size=%#x): %#x (%s)\n",
++		    vss_pa, cp.vss->size, ans_vss, smc_error(ans_vss));
++	}
++
++	mode = 0;
++	answer = smc_cp_call(mode, cp.boot->size, cp.main->size);
++	say("cp: THE SECURE WORLD'S CHECK of the image (mode %#llx, BOOT %u bytes, MAIN %u bytes): it answered "
+ 	    "%#x (%s)\n", mode, cp.boot->size, cp.main->size, answer, smc_error(answer));
++	if ((answer == 19 || answer == 20) && cp.mem_table) {
++		mode = CP_MEM_PA;
++		answer = smc_cp_call(mode, cp.boot->size, cp.main->size);
++		say("cp: retry of secure check with CP_MEM_PA (%#llx) answered %#x (%s)\n",
++		    mode, answer, smc_error(answer));
++	}
+ 	if (answer != 0) {
+ 		say("cp: the secure world did not accept the image: stopping here, the CP is not started\n");
+ 		return false;
+@@ -934,7 +1169,7 @@ load_and_check(void)
+ 	return true;
+ }
+ 
+-/* ---- the CP back in reset (Samsung's "reset_assert") ---- */
++/* ---- the CP back in reset (Samsung's Exynos 3830 "cp_reset_assert") ---- */
+ 
+ static void
+ cp_stop(const char *why)
+@@ -945,23 +1180,14 @@ cp_stop(const char *why)
+ 	say("cp: stopping the CP (%s)\n", why);
+ 	mbox_raise(INT_AP_WAKEUP);
+ 	IOSleep(5);
+-	(void)secure_update(SMC_CP_REG_NS, 0, NS_DUMP_PC_NO_PG, "keep its program counter readable");
+-	wr(cp.pmu, 0x1320, rd(cp.pmu, 0x1320) & ~3u);
+-	wr(cp.pmu, 0x1324, rd(cp.pmu, 0x1324) & ~1u);
+-	wr(cp.pmu, 0x1328, rd(cp.pmu, 0x1328) & ~3u);
+-	wr(cp.pmu, 0x132c, rd(cp.pmu, 0x132c) & ~1u);
+-	wr(cp.pmu, 0x1330, rd(cp.pmu, 0x1330) | 1u);
+-	wr(cp.pmu, 0x1334, rd(cp.pmu, 0x1334) & ~1u);
+-	wr(cp.pmu, 0x1338, rd(cp.pmu, 0x1338) & ~1u);
+-	(void)secure_update(SMC_CP_REG_NS, 0, NS_RESET_SET, "reset");
+-	wr(cp.pmu, PMU_CENTRAL_SEQ_CP_CFG, rd(cp.pmu, PMU_CENTRAL_SEQ_CP_CFG) & ~(1u << 16));
+-	delay(1024);
+-	if (pmu_wait(PMU_CENTRAL_SEQ_CP_STAT, 0xffu << 16, 0x80u << 16, 200, "CENTRAL_SEQ_CP_STATUS")) {
+-		say("cp: THE CP IS IN RESET (CENTRAL_SEQ_CP_STATUS %#x)\n", rd(cp.pmu, PMU_CENTRAL_SEQ_CP_STAT));
+-	}
+-	/* the mailbox's interrupts to the AP masked and cleared, nothing pending for whoever boots next */
+ 	wr(cp.mbox, MBOX_INTMR0, 0xffff0000u);
+ 	wr(cp.mbox, MBOX_INTCR0, 0xffff0000u);
++	wr(cp.pmu, PMU_CP_OUT, rd(cp.pmu, PMU_CP_OUT) & ~CP_OUT_DUMP_PC_NO_PG);
++	wr(cp.pmu, PMU_CP_CONFIGURATION, rd(cp.pmu, PMU_CP_CONFIGURATION) & ~CP_LOCAL_PWR_CFG);
++	if (pmu_wait(PMU_CP_STATUS, CP_LOCAL_PWR_CFG, 0, 500, "CP_STATUS(off)")) {
++		say("cp: THE CP IS IN RESET (CP_STATUS=%#x STATES=%#x)\n",
++		    rd(cp.pmu, PMU_CP_STATUS), rd(cp.pmu, PMU_CP_STATES));
++	}
+ 	cp.started = cp.up = cp.link = cp.link_acked = false;
+ 	look_pmu("after the stop");
+ 	look_mbox("after the stop");
+@@ -991,7 +1217,8 @@ boot_send(uint32_t word)
+ static bool
+ boot_receive(uint32_t *word, uint32_t ms)
+ {
+-	uint64_t until = now_ms() + ms;
++	uint64_t t0 = now_ms(), until = t0 + ms;
++	bool kicked = false;
+ 
+ 	do {
+ 		uint32_t head = ipc_rd32(IPC_RAW_RX_HEAD), tail = ipc_rd32(IPC_RAW_RX_TAIL);
+@@ -1014,6 +1241,10 @@ boot_receive(uint32_t *word, uint32_t ms)
+ 			}
+ 			return true;
+ 		}
++		if (!kicked && now_ms() - t0 >= 100 && ipc_rd32(IPC_RAW_TX_HEAD) != ipc_rd32(IPC_RAW_TX_TAIL)) {
++			kicked = true;
++			send_msg(MSG_VALID | 0x02);
++		}
+ 		IOSleep(1);
+ 	} while (now_ms() < until);
+ 	return false;
+@@ -1124,23 +1355,26 @@ ring_send(uint32_t i, const uint8_t *frame, uint32_t n, bool tell, uint32_t tag)
+ 	return true;
+ }
+ 
+-/* one control message to the CP: the group, the number in it, the type (2: "get") */
++/* one control message to the CP on ring r_idx (1 = CH_FMT 235, 2 = 236): group, index, type */
+ static bool
+-fmt_send(uint8_t group, uint8_t index, uint8_t type, const uint8_t *data, uint16_t n)
++fmt_send_ring(uint32_t r_idx, uint8_t group, uint8_t index, uint8_t type, const uint8_t *data, uint16_t n)
+ {
+-	uint8_t frame[160];
++	uint8_t frame[HAKIOS_CP_CONTROL_DATA_MAX + 11];
+ 	uint16_t len = (uint16_t)(7 + n);
++	uint8_t ch = (uint8_t)ring_cfgs[r_idx].ch;
+ 
+ 	if (!cp.link || n > sizeof(frame) - 11) {       /* (cp.link is set before INIT_END is sent) */
+ 		return false;
+ 	}
+ 	frame[0] = 0xf8;
+-	frame[1] = CH_FMT;
++	frame[1] = ch;
+ 	frame[2] = (uint8_t)(4 + len);
+ 	frame[3] = (uint8_t)((4u + len) >> 8);
+ 	frame[4] = (uint8_t)len;
+ 	frame[5] = (uint8_t)(len >> 8);
+ 	frame[6] = ++cp.mseq;
++	if (r_idx == 1 || r_idx == 2)
++		bzero(&cp_control_ids[r_idx - 1][cp.mseq], sizeof(cp_control_ids[0][0]));
+ 	frame[7] = 0;
+ 	frame[8] = group;
+ 	frame[9] = index;
+@@ -1148,11 +1382,59 @@ fmt_send(uint8_t group, uint8_t index, uint8_t type, const uint8_t *data, uint16
+ 	if (n != 0) {
+ 		memcpy(frame + 11, data, n);
+ 	}
+-	say("cp: sent to the CP on channel 235: group %#x number %#x type %#x, sequence %u, %u bytes of data\n", group, index,
++	say("cp: sent to the CP on channel %u: group %#x number %#x type %#x, sequence %u, %u bytes of data\n", ch, group, index,
+ 	    type, cp.mseq, n);
+-	/* while the CP has not taken INIT_END the frame only waits in the ring: the "data" message would replace
+-	 * INIT_END in the one message word (the watch loop tells the CP once it has) */
+-	return ring_send(1, frame, 4u + len, cp.link_acked, 0);
++	return ring_send(r_idx, frame, 4u + len, cp.link_acked, 0);
++}
++
++static bool
++fmt_send(uint8_t group, uint8_t index, uint8_t type, const uint8_t *data, uint16_t n)
++{
++	return fmt_send_ring(cp.fmt_ring ? cp.fmt_ring : 1u, group, index, type, data, n);
++}
++
++/* One request per poll keeps normal modem work responsive. inactive drains pending
++ * requests with ENETDOWN and guarantees no late sends after shutdown is requested. */
++static void
++cp_control_step(bool active)
++{
++    struct hakios_cp_control_tx tx;
++    struct hakios_cp_control_event event;
++    uint32_t ring;
++
++    lck_mtx_lock(&cp_control_lock);
++    cp_control.accepting = active;
++    if (cp_control.tx_count == 0) {
++        lck_mtx_unlock(&cp_control_lock);
++        return;
++    }
++    tx = cp_control.tx[cp_control.tx_head];
++    bzero(&cp_control.tx[cp_control.tx_head], sizeof(tx));
++    cp_control.tx_head = (cp_control.tx_head + 1) % CP_CONTROL_TX_COUNT;
++    cp_control.tx_count--;
++    cp_control.in_flight = true;
++    lck_mtx_unlock(&cp_control_lock);
++    ring = tx.slot != 0 ? tx.slot : (cp.fmt_ring == 2 ? 2 : 1);
++    bzero(&event, sizeof(event));
++    event.version = HAKIOS_CP_CONTROL_VERSION;
++    event.kind = HAKIOS_CP_EVENT_TX;
++    event.request_id = tx.request_id;
++    event.group = tx.group; event.index = tx.index; event.type = tx.type; event.slot = (uint8_t)ring;
++    if (!active) event.error = ENETDOWN;
++    else if (!fmt_send_ring(ring, tx.group, tx.index, tx.type, tx.data, tx.length)) event.error = ENOBUFS;
++    else {
++        event.mseq = cp.mseq;
++        cp_control_ids[ring - 1][cp.mseq].request_id = tx.request_id;
++        cp_control_ids[ring - 1][cp.mseq].group = tx.group;
++        cp_control_ids[ring - 1][cp.mseq].index = tx.index;
++        cp.busy_ms = now_ms();
++    }
++    lck_mtx_lock(&cp_control_lock);
++    cp_control.in_flight = false;
++    cp_control_event_locked(&event);
++    lck_mtx_unlock(&cp_control_lock);
++    bzero(&tx, sizeof(tx));
++    bzero(&event, sizeof(event));
+ }
+ 
+ /* the phone state asked for: 1 low power (bytes 01 00), 2 normal (02 02): Samsung IPC's power group 0x01, number
+@@ -1197,22 +1479,24 @@ print_text(const char *what, const uint8_t *p, uint32_t n)
+ }
+ 
+ static void
+-fmt_received(const uint8_t *m, uint32_t n)
++fmt_received(uint8_t ch, const uint8_t *m, uint32_t n)
+ {
+ 	uint16_t len;
+ 	uint8_t group, index, type;
++	uint8_t active_ch = (uint8_t)ring_cfgs[cp.fmt_ring ? cp.fmt_ring : 1u].ch;
+ 
+ 	if (n < 7) {
+-		say("cp: from the CP on channel 235: %u bytes, too short for a message\n", n);
++		say("cp: from the CP on channel %u: %u bytes, too short for a message\n", ch, n);
+ 		return;
+ 	}
++	cp_control_received(ch, m, n);
+ 	memcpy(&len, m, 2);
+ 	group = m[4];
+ 	index = m[5];
+ 	type = m[6];
+ 	cp.fmt_messages++;
+-	say("cp: from the CP on channel 235: group %#x number %#x type %#x (%s), its sequence %u answering ours %u, %u "
+-	    "bytes of data (its length word %u)\n", group, index, type, type == 1 ? "indication" : type == 2 ? "response" :
++	say("cp: from the CP on channel %u: group %#x number %#x type %#x (%s), its sequence %u answering ours %u, %u "
++	    "bytes of data (its length word %u)\n", ch, group, index, type, type == 1 ? "indication" : type == 2 ? "response" :
+ 	    type == 3 ? "notification" : "?", m[2], m[3], n - 7, len);
+ 	if (group == 0x0a && index == 0x01 && type == 2 && n >= 7 + 64) {
+ 		/* the version answer: text fields of 32 bytes: software, hardware, calibration date (no identity in them) */
+@@ -1241,6 +1525,19 @@ fmt_received(const uint8_t *m, uint32_t n)
+ 		cp.data_notes++;
+ 		say("cp:   DATA CALL STATUS: context %u, state %u, then %02x %02x %02x (of %u)\n", m[7], m[8], n > 9 ? m[9] : 0,
+ 		    n > 10 ? m[10] : 0, n > 11 ? m[11] : 0, n - 7);
++		if (m[7] == DATA_CID && m[8] != 1 && cp.data_step == 3 && en1_sess.up) {
++			say("cp:   DATA_CID %u deactivated (state %u): tearing down en1 and re-arming stage 6\n", DATA_CID, m[8]);
++			lck_mtx_lock(&en1_lock);
++			en1_sess.up = false;
++			lck_mtx_unlock(&en1_lock);
++			hakios_net_link_state_unit(SHANNON_CELL_UNIT, false);
++			pdp.addressed = false;
++			pdp.routed = false;
++			cp.have4 = false;
++			cp.data_step = 0;
++			cp.data_result = -1;
++			cp.gen++;
++		}
+ 	} else if (group == 0x0d && index == 0x09 && n >= 7 + 4) {
+ 		/* the context's address configuration: its length, context, flag byte and one octet; the addresses are not
+ 		 * logged */
+@@ -1271,12 +1568,24 @@ fmt_received(const uint8_t *m, uint32_t n)
+ 		cp.data_notes++;
+ 	} else if (group == 0x01 && index == 0x07 && n >= 7 + 1) {
+ 		/* the phone state: 1 low power (the radio off), 2 normal */
+-		cp.phone_state = m[7];
+-		say("cp:   PHONE STATE %u (%s)\n", m[7], m[7] == 1 ? "low power mode: the radio is off" : m[7] == 2 ?
++		static const uint8_t low[2] = { 0x01, 0x00 };
++		say("cp:   [ch %u] PHONE STATE %u (%s)\n", ch, m[7], m[7] == 1 ? "low power mode: the radio is off" : m[7] == 2 ?
+ 		    "NORMAL: the radio may be on" : "not a value this driver knows");
+-		if (m[7] != 1 && (!cp.normal_asked || cp.back_asked)) {
+-			say("cp:   the CP is not in low power mode: it is stopped now\n");
+-			cp.stop = true;
++		if (ch != active_ch) {
++			if (m[7] != 1) {
++				(void)fmt_send_ring(ch == 236 ? 2u : 1u, 0x01, 0x07, 0x01, low, 2);
++			}
++		} else {
++			cp.phone_state = m[7];
++			cp.gen++;
++			if (m[7] != 1 && (!cp.normal_asked || cp.back_asked)) {
++				if (!cp.back_asked && now_ms() - cp.lpm_sent_ms < 2000) {
++					(void)fmt_send_ring(cp.fmt_ring ? cp.fmt_ring : 1u, 0x01, 0x07, 0x01, low, 2);
++				} else {
++					say("cp:   the CP is not in low power mode: it is stopped now\n");
++					cp.stop = true;
++				}
++			}
+ 		}
+ 	} else if (group == 0x01 && n <= 7 + 8) {
+ 		/* power group: short state words, no identity */
+@@ -1285,11 +1594,26 @@ fmt_received(const uint8_t *m, uint32_t n)
+ 	} else if (group == 0x05 && (index == 0x01 || index == 0x07) && n <= 7 + 2) {
+ 		/* the SIM's status (number 1: 0x00 initialising, 0x80 no card, 0x82 ready, 0x83 phone book ready, 1-8 a lock)
+ 		 * and the card's type (number 7): no identity in either */
+-		say("cp:   SIM %s: %02x %02x (of %u)\n", index == 1 ? "status" : "card type", n > 7 ? m[7] : 0, n > 8 ? m[8] : 0,
++		say("cp:   [ch %u] SIM %s: %02x %02x (of %u)\n", ch, index == 1 ? "status" : "card type", n > 7 ? m[7] : 0, n > 8 ? m[8] : 0,
+ 		    n - 7);
+ 		if (index == 1 && n > 7) {
+-			cp.sim_status = m[7];
+-			cp.sim_ms = now_ms();
++			if (ch == 236) {
++				cp.sim2_status = m[7];
++				if ((m[7] == 0x82 || m[7] == 0x83) && cp.sim_status != 0x82 && cp.sim_status != 0x83) {
++					cp.fmt_ring = 2u;
++					cp.sim_status = m[7];
++					cp.sim_ms = now_ms();
++					cp.nosim_standby = false;
++					say("cp:   SIM card detected in Slot 2 (channel 236, status %#x): selecting Slot 2\n", m[7]);
++				}
++			} else {
++				cp.sim_status = m[7];
++				cp.sim_ms = now_ms();
++				if (m[7] == 0x82 || m[7] == 0x83) {
++					cp.nosim_standby = false;
++				}
++			}
++			cp.gen++;
+ 		}
+ 	} else if (group == 0x05 && index == 0x05 && type == 2 && cp.sim_asked && n >= 7 + 3) {
+ 		/* the answer to our one SIM file read (EF_AD): the card's two status words, the length, and of the data only
+@@ -1298,21 +1622,39 @@ fmt_received(const uint8_t *m, uint32_t n)
+ 
+ 		say("cp: THE SIM FILE READ WAS ANSWERED (EF_AD): status words %02x %02x, %u bytes of data; the network code's "
+ 		    "digits: %u\n", m[7], m[8], got, got >= 4 && n >= 7 + 3 + 4 ? m[13] & 0xfu : 0);
+-	} else if (group == 0x08 && index == 0x05 && n >= 7 + 3) {
++	} else if (group == 0x08 && index == 0x05 && n >= 7 + 3 && ch == active_ch) {
+ 		/* the registration state: technology, domain, state (1 none, 2 home, 3 searching, 4 emergency only, 5 unknown,
+-		 * 6 roaming). The cell's numbers after them are not logged. */
++		 * 6 roaming, 7 home SMS/PS-only LTE, 8 roaming SMS/PS-only LTE). Track CS (domain 1) and PS (domain != 1)
++		 * separately so CS=none on VoLTE-only LTE never clobbers an active PS registration. */
++		bool was_reg = (cp.reg_state == 2 || cp.reg_state == 6 || cp.reg_state == 7 || cp.reg_state == 8);
+ 		say("cp:   REGISTRATION: technology %u, domain %u, state %u (%s)\n", m[7], m[8], m[9], m[9] == 1 ? "none" :
+-		    m[9] == 2 ? "HOME" : m[9] == 3 ? "SEARCHING" : m[9] == 4 ? "EMERGENCY ONLY" : m[9] == 6 ? "ROAMING" : "?");
+-		if (m[9] != (uint8_t)cp.reg_state) {
++		    m[9] == 2 ? "HOME" : m[9] == 3 ? "SEARCHING" : m[9] == 4 ? "EMERGENCY ONLY" : m[9] == 6 ? "ROAMING" :
++		    m[9] == 7 ? "HOME (SMS/PS)" : m[9] == 8 ? "ROAMING (SMS/PS)" : "?");
++		if (m[8] == 2) {
++			cp.reg_cs = m[9];
 +		} else if (m[8] == 3) {
 +			cp.reg_ps = m[9];
 +		} else if (m[9] != 1 || (cp.reg_cs < 0 && cp.reg_ps < 0)) {
- 			cp.reg_ps = m[9];
- 		}
--		bool cs_ok = (cp.reg_cs == 2 || cp.reg_cs == 6);
++			cp.reg_ps = m[9];
++		}
 +		bool cs_ok = (cp.reg_cs == 2 || cp.reg_cs == 6 || cp.reg_cs == 7 || cp.reg_cs == 8);
- 		bool ps_ok = (cp.reg_ps == 2 || cp.reg_ps == 6 || cp.reg_ps == 7 || cp.reg_ps == 8);
--		int eff_reg = cs_ok ? cp.reg_cs : (ps_ok ? cp.reg_ps : (int)m[9]);
++		bool ps_ok = (cp.reg_ps == 2 || cp.reg_ps == 6 || cp.reg_ps == 7 || cp.reg_ps == 8);
 +		int eff_reg = ps_ok ? cp.reg_ps : (cs_ok ? cp.reg_cs : (int)m[9]);
- 		bool now_reg = (eff_reg == 2 || eff_reg == 6 || eff_reg == 7 || eff_reg == 8);
- 		if (eff_reg != cp.reg_state) {
++		bool now_reg = (eff_reg == 2 || eff_reg == 6 || eff_reg == 7 || eff_reg == 8);
++		if (eff_reg != cp.reg_state) {
  			cp.reg_changes++;
-@@ -2318,110 +2321,292 @@ ims_pdp_attach(void)
- 	    IMS_CID);
+ 		}
+-		if ((m[9] == 2 || m[9] == 6) != (cp.reg_state == 2 || cp.reg_state == 6)) {
+-			cp.lost_ms = (m[9] == 2 || m[9] == 6) ? 0 : now_ms();
++		if (now_reg != was_reg) {
++			cp.lost_ms = now_reg ? 0 : now_ms();
++		}
++		cp.reg_state = eff_reg;
++		if ((m[9] == 2 || m[9] == 6 || m[9] == 7 || m[9] == 8 || !now_reg) && m[7] != 0) {
++			cp.tech = m[7];
++		} else if (!now_reg) {
++			cp.tech = m[7];
+ 		}
+-		cp.reg_state = m[9];
+-		cp.tech = m[7];
+ 		cp.gen++;
+-		if ((m[9] == 2 || m[9] == 6) && cp.registered_ms == 0 && cp.normal_asked) {
++		if (now_reg && cp.registered_ms == 0 && cp.normal_asked) {
+ 			cp.registered_ms = now_ms();
+ 			say("cp:   REGISTERED %llu ms after normal mode was asked for\n", cp.registered_ms - cp.normal_ms);
+ 		}
+@@ -1320,7 +1662,7 @@ fmt_received(const uint8_t *m, uint32_t n)
+ 			say("cp:   a registration state other than \"none\" without normal mode asked for: the CP is stopped now\n");
+ 			cp.stop = true;
+ 		}
+-	} else if (group == 0x08 && index == 0x03 && n >= 7 + 4) {
++	} else if (group == 0x08 && index == 0x03 && n >= 7 + 4 && ch == active_ch) {
+ 		/* the serving network: its operator code is the run of 5 or 6 digits in it (the country's and the network's
+ 		 * numbers, the same for every subscriber of that network); nothing else of the message is logged */
+ 		char code[8];
+@@ -1343,13 +1685,22 @@ fmt_received(const uint8_t *m, uint32_t n)
+ 			cp.gen++;
+ 		}
+ 		say("cp:   SERVING NETWORK: operator code %s (of %u bytes)\n", k != 0 ? code : "not found in it", n - 7);
+-	} else if (group == 0x07 && (index == 0x01 || index == 0x06) && n >= 7 + 4) {
++	} else if (group == 0x07 && (index == 0x01 || index == 0x06) && n >= 7 + 4 && ch == active_ch) {
+ 		/* signal: the display group's icon (number 1) and strength (number 6) words: levels, no identity */
+ 		cp.signals++;
+ 		if (index == 1 && (m[7] & 1) != 0) {
+-			cp.bars = m[8];         /* the icon's flags (bit 0: the signal's part is valid), then its bars */
++			if (m[8] != 0 || cp.bars < 0) {
++				cp.bars = m[8];         /* s318ap sends m[8]=0 on RRC idle; keep last active bars while registered */
++			}
+ 		} else if (index == 6) {
+-			cp.dbm = -(int)m[7];    /* the strength report: minus dBm */
++			if (m[7] > 0 && m[7] < 125) {   /* s318ap sends 125 (-125 dBm) as RRC-idle sentinel */
++				cp.dbm = -(int)m[7];
++				if (cp.bars <= 0) {
++					cp.bars = cp.dbm > -90 ? 4 : cp.dbm > -100 ? 3 : cp.dbm > -110 ? 2 : 1;
++				}
++			} else if (cp.dbm == 0) {
++				cp.dbm = -(int)m[7];
++			}
+ 		}
+ 		cp.gen++;
+ 		if (cp.signals <= 6 || cp.signals % 10 == 0) {
+@@ -1553,8 +1904,8 @@ rfs_received(const uint8_t *m, uint32_t n)
+ 
+ /* ---- the data rings (stage 7) ---- */
+ 
+-#define RING_HIPRIO             7u              /* ring_cfgs' "data, high priority": ordinary buffers both ways */
+-#define RING_DATA               8u              /* ring_cfgs' "data": up ordinary buffers, down the zero-copy slots */
++#define RING_HIPRIO             8u              /* ring_cfgs' "data, high priority": ordinary buffers both ways */
++#define RING_DATA               9u              /* ring_cfgs' "data": s318ap ordinary 2048-byte buffers both ways */
+ #define CH_PDP0                 10u             /* context 1's channel */
+ #define ZMB_OFFSET              CP_IPC_BYTES    /* the "ZMC" region is right behind the IPC memory */
+ #define ZMB_BYTES               0x00b00000u
+@@ -1619,6 +1970,7 @@ ip_sum(const uint8_t *p, uint32_t n, uint32_t sum)
+ 
+ static LCK_GRP_DECLARE(pdp_lck_grp, "hakios.pdp");
+ static LCK_MTX_DECLARE(pdp_lock, &pdp_lck_grp);
++static LCK_MTX_DECLARE(ims_pdp_lock, &pdp_lck_grp);
+ 
+ /* up: packets the stack gave pdp_ip0, waiting for the modem's thread to put them in the data ring */
+ static struct {
+@@ -1630,6 +1982,15 @@ static struct {
+ 	bool addressed, routed, capped;
+ } pdp;
+ 
++/* pdp_ip1: dual-stack IPv4/IPv6 interface for VoLTE/IMS context (IMS_CID = 2, channel CH_PDP0 + 1) */
++static struct {
++	ifnet_t ifp;
++	uint16_t head, tail;
++	uint16_t len[PDP_QUEUE];
++	uint8_t pkt[PDP_QUEUE][DATA_MAX];
++	uint64_t in, in_bytes, out, out_bytes, dropped_in, dropped_out;
++} ims_pdp;
++
+ /* cp_if_kb: the boot's budget through pdp_ip0, both ways; past it everything is dropped */
+ static bool
+ pdp_over_budget(uint32_t n)
+@@ -1782,126 +2143,503 @@ pdp_proto_pre_output(__unused ifnet_t ifp, protocol_family_t protocol, __unused
+ 	return 0;
  }
  
 -/* pdp_ip0 made and attached once, the context's address put on it, a default route if asked and there is none */
++static errno_t
++ims_pdp_output(ifnet_t ifp, mbuf_t m)
++{
++	size_t n = mbuf_pkthdr_len(m);
++	uint16_t next;
++
++	lck_mtx_lock(&ims_pdp_lock);
++	next = (uint16_t)((ims_pdp.tail + 1) % PDP_QUEUE);
++	if (n < 20 || n > DATA_MAX || next == ims_pdp.head || mbuf_copydata(m, 0, n, ims_pdp.pkt[ims_pdp.tail]) != 0) {
++		ims_pdp.dropped_out++;
++		lck_mtx_unlock(&ims_pdp_lock);
++		ifnet_stat_increment_out(ifp, 0, 0, 1);
++		mbuf_freem(m);
++		return 0;
++	}
++	ims_pdp.len[ims_pdp.tail] = (uint16_t)n;
++	ims_pdp.tail = next;
++	lck_mtx_unlock(&ims_pdp_lock);
++	ifnet_stat_increment_out(ifp, 1, (u_int32_t)n, 0);
++	mbuf_freem(m);
++	return 0;
++}
++
+ static void
+-pdp_attach(void)
++ims_pdp_drain(void)
++{
++	static uint8_t b[DATA_MAX];
++
++	for (;;) {
++		uint16_t n;
++		uint8_t ver;
++
++		lck_mtx_lock(&ims_pdp_lock);
++		if (ims_pdp.head == ims_pdp.tail) {
++			lck_mtx_unlock(&ims_pdp_lock);
++			return;
++		}
++		n = ims_pdp.len[ims_pdp.head];
++		memcpy(b, ims_pdp.pkt[ims_pdp.head], n);
++		ims_pdp.head = (uint16_t)((ims_pdp.head + 1) % PDP_QUEUE);
++		lck_mtx_unlock(&ims_pdp_lock);
++		ver = b[0] >> 4;
++		if (ver == 4 && n >= 20 && b[9] == 253) {
++			uint32_t ihl = (b[0] & 0xfu) * 4u;
++			if (ihl >= 20 && ihl <= n) {
++				b[9] = 50; /* IPPROTO_ESP */
++				b[10] = 0; b[11] = 0;
++				uint16_t s = ip_sum(b, ihl, 0);
++				b[10] = (uint8_t)(s >> 8);
++				b[11] = (uint8_t)(s & 0xff);
++			}
++		}
++		if ((ver != 4 && ver != 6) || !ring_send(RING_DATA, b, n, true, (CH_PDP0 + IMS_CID - 1u) << 16)) {
++			ims_pdp.dropped_out++;
++		} else {
++			ims_pdp.out++;
++			ims_pdp.out_bytes += n;
++			cp.data_up++;
++			cp.data_up_bytes += n;
++		}
++		bzero(b, n);
++	}
++}
++
++static void
++ims_pdp_input(const uint8_t *p, uint32_t n)
++{
++	static uint8_t esp_rx[DATA_MAX];
++	struct ifnet_stat_increment_param st;
++	unsigned int chunks = 1;
++	mbuf_t m = NULL;
++
++	if (ims_pdp.ifp == NULL || n == 0 || n > DATA_MAX ||
++	    mbuf_allocpacket(MBUF_DONTWAIT, n, &chunks, &m) != 0) {
++		ims_pdp.dropped_in++;
++		return;
++	}
++	if ((p[0] >> 4) == 4 && n >= 20 && p[9] == 50) {
++		uint32_t ihl = (p[0] & 0xfu) * 4u;
++		if (ihl >= 20 && ihl <= n) {
++			memcpy(esp_rx, p, n);
++			esp_rx[9] = 253; /* deliver to userspace SOCK_RAW(253) instead of kernel esp4_input */
++			esp_rx[10] = 0; esp_rx[11] = 0;
++			uint16_t s = ip_sum(esp_rx, ihl, 0);
++			esp_rx[10] = (uint8_t)(s >> 8);
++			esp_rx[11] = (uint8_t)(s & 0xff);
++			p = esp_rx;
++		}
++	}
++	if (mbuf_copyback(m, 0, n, p, MBUF_DONTWAIT) != 0) {
++		mbuf_freem(m);
++		ims_pdp.dropped_in++;
++		return;
++	}
++	mbuf_pkthdr_setrcvif(m, ims_pdp.ifp);
++	mbuf_pkthdr_setheader(m, mbuf_data(m));
++	bzero(&st, sizeof(st));
++	st.packets_in = 1;
++	st.bytes_in = n;
++	ims_pdp.in++;
++	ims_pdp.in_bytes += n;
++	ifnet_input(ims_pdp.ifp, m, &st);
++}
++
++static errno_t
++ims_pdp_demux(__unused ifnet_t ifp, mbuf_t m, __unused char *frame_header, protocol_family_t *protocol)
++{
++	uint8_t ver = (*(const uint8_t *)mbuf_data(m)) >> 4;
++	if (ver == 4) {
++		*protocol = PF_INET;
++		return 0;
++	}
++	if (ver == 6) {
++		*protocol = PF_INET6;
++		return 0;
++	}
++	return EJUSTRETURN;
++}
++
++static errno_t
++ims_pdp_add_proto(__unused ifnet_t ifp, protocol_family_t protocol, __unused const struct ifnet_demux_desc *d,
++    __unused u_int32_t n)
++{
++	return (protocol == PF_INET || protocol == PF_INET6) ? 0 : ENOPROTOOPT;
++}
++
++static errno_t
++ims_pdp_attach_proto(ifnet_t ifp, protocol_family_t protocol)
++{
++	struct ifnet_attach_proto_param proto;
++	errno_t e;
++
++	bzero(&proto, sizeof(proto));
++	proto.input = pdp_proto_input;
++	proto.pre_output = pdp_proto_pre_output;
++	e = ifnet_attach_protocol(ifp, protocol, &proto);
++	return e == EEXIST ? 0 : e;
++}
++
++static void
++ims_pdp_attach(void)
+ {
+ 	struct ifnet_init_eparams init = {
+ 		.ver = IFNET_INIT_CURRENT_VERSION,
+ 		.len = sizeof(init),
+ 		.flags = IFNET_INIT_LEGACY | IFNET_INIT_NX_NOAUTO,
+-		.uniqueid = "hakios-pdp0",
++		.uniqueid = "hakios-pdp1",
+ 		.uniqueid_len = 11,
+ 		.name = "pdp_ip",
+-		.unit = 0,
++		.unit = 1,
+ 		.family = IFNET_FAMILY_CELLULAR,
+ 		.type = IFT_CELLULAR,
+-		.output = pdp_output,
+-		.demux = pdp_demux,
+-		.add_proto = pdp_add_proto,
++		.output = ims_pdp_output,
++		.demux = ims_pdp_demux,
++		.add_proto = ims_pdp_add_proto,
+ 		.del_proto = pdp_del_proto,
+ 		.ioctl = pdp_ioctl,
+ 	};
+-	struct ifnet_attach_proto_param proto;
+-	struct in_aliasreq ifra;
+-	socket_t so = NULL;
+ 	ifnet_t ifp = NULL;
+ 	errno_t e;
+ 
+-	if (pdp.ifp == NULL) {
+-		if ((e = ifnet_allocate_extended(&init, &ifp)) != 0) {
+-			say("cp: pdp_ip0 cannot be made: error %d\n", e);
+-			cp.if_on = 0;
+-			return;
++	if (ims_pdp.ifp != NULL) {
++		return;
++	}
++	(void)proto_register_plumber(PF_INET, IFNET_FAMILY_CELLULAR, ims_pdp_attach_proto, NULL);
++	(void)proto_register_plumber(PF_INET6, IFNET_FAMILY_CELLULAR, ims_pdp_attach_proto, NULL);
++	if ((e = ifnet_allocate_extended(&init, &ifp)) != 0) {
++		say("cp: pdp_ip1 cannot be made: error %d\n", e);
++		return;
++	}
++	ifnet_set_mtu(ifp, PDP_MTU);
++	ifnet_set_flags(ifp, IFF_POINTOPOINT | IFF_MULTICAST | IFF_NOARP, 0xffff);
++	ifnet_set_hdrlen(ifp, 0);
++	ifnet_set_addrlen(ifp, 0);
++	ifnet_set_baudrate(ifp, 50 * 1000 * 1000);
++	if ((e = ifnet_attach(ifp, NULL)) != 0) {
++		say("cp: pdp_ip1 cannot be attached: error %d\n", e);
++		ifnet_release(ifp);
++		return;
++	}
++	if ((e = ims_pdp_attach_proto(ifp, PF_INET)) != 0) {
++		say("cp: pdp_ip1: IPv4 cannot be attached: error %d\n", e);
++	}
++	if ((e = ims_pdp_attach_proto(ifp, PF_INET6)) != 0) {
++		say("cp: pdp_ip1: IPv6 cannot be attached: error %d\n", e);
++	}
++	ims_pdp.ifp = ifp;
++	say("cp: pdp_ip1 attached (IPv4/IPv6, point to point, MTU %u): IMS context %u's packets go through it\n", PDP_MTU,
++	    IMS_CID);
++}
++
 +/* en1 cellular Ethernet/ARP/DHCP link for iOS 16.5 configd (pdp_ip1 remains dedicated to IMS/VoLTE) */
 +#define SHANNON_CELL_UNIT       1u
 +#define SH_DHCP_DISCOVER        1u
@@ -3791,7 +4866,17 @@ index 30b8b41..ac3b0bc 100644
 +	for (option = request + 240; option + 2 <= end && *option != 255; option += option[0] == 0 ? 1 : 2 + option[1]) {
 +		if (option[0] == 0) {
 +			continue;
-+		}
+ 		}
+-		ifnet_set_mtu(ifp, PDP_MTU);
+-		ifnet_set_flags(ifp, IFF_POINTOPOINT | IFF_MULTICAST | IFF_NOARP, 0xffff);
+-		ifnet_set_hdrlen(ifp, 0);
+-		ifnet_set_addrlen(ifp, 0);
+-		ifnet_set_baudrate(ifp, 50 * 1000 * 1000);
+-		if ((e = ifnet_attach(ifp, NULL)) != 0) {
+-			say("cp: pdp_ip0 cannot be attached: error %d\n", e);
+-			ifnet_release(ifp);
+-			cp.if_on = 0;
+-			return;
 +		if (option + 2 + option[1] > end) {
 +			break;
 +		}
@@ -3799,8 +4884,69 @@ index 30b8b41..ac3b0bc 100644
 +			type = option[2];
 +		} else if (option[0] == 50 && option[1] == 4) {
 +			wanted = sh_get32(option + 2);
-+		}
-+	}
+ 		}
+-		bzero(&proto, sizeof(proto));
+-		proto.input = pdp_proto_input;
+-		proto.pre_output = pdp_proto_pre_output;
+-		if ((e = ifnet_attach_protocol(ifp, PF_INET, &proto)) != 0) {
+-			say("cp: pdp_ip0: IPv4 cannot be attached: error %d\n", e);
+-		}
+-		pdp.ifp = ifp;
+-		say("cp: pdp_ip0 attached (IPv4, point to point, MTU %u): the data context %u's packets go through it\n", PDP_MTU,
+-		    DATA_CID);
+-	}
+-	if (!pdp.addressed && sock_socket(PF_INET, SOCK_DGRAM, 0, NULL, NULL, &so) == 0) {
+-		struct sockaddr_in *a = (struct sockaddr_in *)&ifra.ifra_addr;
+-		struct sockaddr_in *d = (struct sockaddr_in *)&ifra.ifra_broadaddr;
+-		struct sockaddr_in *m = (struct sockaddr_in *)&ifra.ifra_mask;
+-
+-		bzero(&ifra, sizeof(ifra));
+-		strlcpy(ifra.ifra_name, "pdp_ip0", sizeof(ifra.ifra_name));
+-		a->sin_len = d->sin_len = m->sin_len = sizeof(struct sockaddr_in);
+-		a->sin_family = d->sin_family = m->sin_family = AF_INET;
+-		memcpy(&a->sin_addr, cp.ip4, 4);
+-		memcpy(&d->sin_addr, cp.ip4, 4);        /* point to point: the peer as the CP gives it, its own address */
+-		m->sin_addr.s_addr = 0xffffffffu;
+-		e = sock_ioctl(so, SIOCAIFADDR, &ifra);
+-		pdp.addressed = e == 0;
+-		say("cp: pdp_ip0: the context's IPv4 address (first octet %u; the rest not logged) put on it: %s (%d)\n", cp.ip4[0],
+-		    e == 0 ? "done" : "FAILED", e);
+-		sock_close(so);
+-		so = NULL;
+-	}
+-	if (pdp.addressed && cp.route_on && !pdp.routed && sock_socket(PF_ROUTE, SOCK_RAW, AF_INET, NULL, NULL, &so) == 0) {
+-		struct {
+-			struct rt_msghdr h;
+-			struct sockaddr_in dst;
+-			struct sockaddr_dl gw;
+-			struct sockaddr_in mask;
+-		} msg;
+-		struct iovec iov = { &msg, sizeof(msg) };
+-		struct msghdr mh;
+-		size_t sent = 0;
+-
+-		bzero(&msg, sizeof(msg));
+-		msg.h.rtm_msglen = sizeof(msg);
+-		msg.h.rtm_version = RTM_VERSION;
+-		msg.h.rtm_type = RTM_ADD;
+-		msg.h.rtm_flags = RTF_UP | RTF_STATIC;
+-		msg.h.rtm_addrs = RTA_DST | RTA_GATEWAY | RTA_NETMASK;
+-		msg.h.rtm_seq = 1;
+-		msg.dst.sin_len = msg.mask.sin_len = sizeof(struct sockaddr_in);
+-		msg.dst.sin_family = msg.mask.sin_family = AF_INET;
+-		msg.gw.sdl_len = sizeof(msg.gw);
+-		msg.gw.sdl_family = AF_LINK;
+-		msg.gw.sdl_index = (u_short)ifnet_index(pdp.ifp);
+-		msg.gw.sdl_type = IFT_CELLULAR;
+-		bzero(&mh, sizeof(mh));
+-		mh.msg_iov = &iov;
+-		mh.msg_iovlen = 1;
+-		e = sock_send(so, &mh, 0, &sent);
+-		pdp.routed = e == 0;
+-		say("cp: pdp_ip0: an IPv4 default route through it: %s (%d)\n", e == 0 ? "added" :
+-		    e == EEXIST ? "there is one already (Wi-Fi's?): none added" : "FAILED", e);
+-		sock_close(so);
+ 	}
 +	if (type != SH_DHCP_DISCOVER && type != SH_DHCP_REQUEST) {
 +		return false;
 +	}
@@ -3941,47 +5087,11 @@ index 30b8b41..ac3b0bc 100644
 +	.poll = NULL,
 +};
 +
- static void
- pdp_attach(void)
- {
--	struct ifnet_init_eparams init = {
--		.ver = IFNET_INIT_CURRENT_VERSION,
--		.len = sizeof(init),
--		.flags = IFNET_INIT_LEGACY | IFNET_INIT_NX_NOAUTO,
--		.uniqueid = "hakios-pdp0",
--		.uniqueid_len = 11,
--		.name = "pdp_ip",
--		.unit = 0,
--		.family = IFNET_FAMILY_CELLULAR,
--		.type = IFT_CELLULAR,
--		.output = pdp_output,
--		.demux = pdp_demux,
--		.add_proto = pdp_add_proto,
--		.del_proto = pdp_del_proto,
--		.ioctl = pdp_ioctl,
--	};
--	struct ifnet_attach_proto_param proto;
--	struct in_aliasreq ifra;
--	socket_t so = NULL;
--	ifnet_t ifp = NULL;
--	errno_t e;
++static void
++pdp_attach(void)
++{
 +	uint32_t addr, mask, router, dns1, dns2;
- 
--	if (pdp.ifp == NULL) {
--		if ((e = ifnet_allocate_extended(&init, &ifp)) != 0) {
--			say("cp: pdp_ip0 cannot be made: error %d\n", e);
--			cp.if_on = 0;
--			return;
--		}
--		ifnet_set_mtu(ifp, PDP_MTU);
--		ifnet_set_flags(ifp, IFF_POINTOPOINT | IFF_MULTICAST | IFF_NOARP, 0xffff);
--		ifnet_set_hdrlen(ifp, 0);
--		ifnet_set_addrlen(ifp, 0);
--		ifnet_set_baudrate(ifp, 50 * 1000 * 1000);
--		if ((e = ifnet_attach(ifp, NULL)) != 0) {
--			say("cp: pdp_ip0 cannot be attached: error %d\n", e);
--			ifnet_release(ifp);
--			cp.if_on = 0;
++
 +	(void)pdp_output;
 +	(void)pdp_input;
 +	(void)pdp_demux;
@@ -3990,69 +5100,8 @@ index 30b8b41..ac3b0bc 100644
 +		en1_attached = hakios_net_attach(&shannon_cell_link);
 +		if (!en1_attached) {
 +			say("cp: en1 cannot be attached\n");
- 			return;
- 		}
--		bzero(&proto, sizeof(proto));
--		proto.input = pdp_proto_input;
--		proto.pre_output = pdp_proto_pre_output;
--		if ((e = ifnet_attach_protocol(ifp, PF_INET, &proto)) != 0) {
--			say("cp: pdp_ip0: IPv4 cannot be attached: error %d\n", e);
--		}
--		pdp.ifp = ifp;
--		say("cp: pdp_ip0 attached (IPv4, point to point, MTU %u): the data context %u's packets go through it\n", PDP_MTU,
--		    DATA_CID);
--	}
--	if (!pdp.addressed && sock_socket(PF_INET, SOCK_DGRAM, 0, NULL, NULL, &so) == 0) {
--		struct sockaddr_in *a = (struct sockaddr_in *)&ifra.ifra_addr;
--		struct sockaddr_in *d = (struct sockaddr_in *)&ifra.ifra_broadaddr;
--		struct sockaddr_in *m = (struct sockaddr_in *)&ifra.ifra_mask;
--
--		bzero(&ifra, sizeof(ifra));
--		strlcpy(ifra.ifra_name, "pdp_ip0", sizeof(ifra.ifra_name));
--		a->sin_len = d->sin_len = m->sin_len = sizeof(struct sockaddr_in);
--		a->sin_family = d->sin_family = m->sin_family = AF_INET;
--		memcpy(&a->sin_addr, cp.ip4, 4);
--		memcpy(&d->sin_addr, cp.ip4, 4);        /* point to point: the peer as the CP gives it, its own address */
--		m->sin_addr.s_addr = 0xffffffffu;
--		e = sock_ioctl(so, SIOCAIFADDR, &ifra);
--		pdp.addressed = e == 0;
--		say("cp: pdp_ip0: the context's IPv4 address (first octet %u; the rest not logged) put on it: %s (%d)\n", cp.ip4[0],
--		    e == 0 ? "done" : "FAILED", e);
--		sock_close(so);
--		so = NULL;
--	}
--	if (pdp.addressed && cp.route_on && !pdp.routed && sock_socket(PF_ROUTE, SOCK_RAW, AF_INET, NULL, NULL, &so) == 0) {
--		struct {
--			struct rt_msghdr h;
--			struct sockaddr_in dst;
--			struct sockaddr_dl gw;
--			struct sockaddr_in mask;
--		} msg;
--		struct iovec iov = { &msg, sizeof(msg) };
--		struct msghdr mh;
--		size_t sent = 0;
--
--		bzero(&msg, sizeof(msg));
--		msg.h.rtm_msglen = sizeof(msg);
--		msg.h.rtm_version = RTM_VERSION;
--		msg.h.rtm_type = RTM_ADD;
--		msg.h.rtm_flags = RTF_UP | RTF_STATIC;
--		msg.h.rtm_addrs = RTA_DST | RTA_GATEWAY | RTA_NETMASK;
--		msg.h.rtm_seq = 1;
--		msg.dst.sin_len = msg.mask.sin_len = sizeof(struct sockaddr_in);
--		msg.dst.sin_family = msg.mask.sin_family = AF_INET;
--		msg.gw.sdl_len = sizeof(msg.gw);
--		msg.gw.sdl_family = AF_LINK;
--		msg.gw.sdl_index = (u_short)ifnet_index(pdp.ifp);
--		msg.gw.sdl_type = IFT_CELLULAR;
--		bzero(&mh, sizeof(mh));
--		mh.msg_iov = &iov;
--		mh.msg_iovlen = 1;
--		e = sock_send(so, &mh, 0, &sent);
--		pdp.routed = e == 0;
--		say("cp: pdp_ip0: an IPv4 default route through it: %s (%d)\n", e == 0 ? "added" :
--		    e == EEXIST ? "there is one already (Wi-Fi's?): none added" : "FAILED", e);
--		sock_close(so);
++			return;
++		}
 +		pdp.ifp = (ifnet_t)(uintptr_t)1;
 +		say("cp: en1 attached (Ethernet/DHCP wrapper, MTU %u) for DATA_CID %u\n", PDP_MTU, DATA_CID);
 +	}
@@ -4077,10 +5126,71 @@ index 30b8b41..ac3b0bc 100644
 +		pdp.addressed = true;
 +		pdp.routed = true;
 +		say("cp: en1 session UP (first octet %u, MTU %u)\n", cp.ip4[0], PDP_MTU);
- 	}
- 	ims_pdp_attach();
++	}
++	ims_pdp_attach();
  }
-@@ -2518,8 +2703,8 @@ data_received(uint8_t ch, const uint8_t *p, uint32_t n)
+ 
+ /* kern.hakios.cp.info: the modem's state as one line for user space (scion-celld, the status bar's library):
+  * registration, technology, bars, dBm, operator code, SIM status, phone state, data (1: pdp_ip0 up with its address),
+- * bytes through pdp_ip0 this boot, the budget, and a counter that moves on every change. No identity in it. */
++ * bytes through pdp_ip0 this boot, the budget, a change counter, and the selected FMT SIM slot
++ * (1/2, zero if unknown). Slot is selection metadata, not proof of SIM readiness. No identity in it. */
+ static int
+ cp_info_sysctl SYSCTL_HANDLER_ARGS
+ {
+ #pragma unused(oidp, arg1, arg2)
+-	char line[200];
++	char line[256];
+ 
++	uint32_t slot = (cp.fmt_ring == 1 || cp.fmt_ring == 2) ? cp.fmt_ring : 0;
++	int ui_reg = (cp.reg_state == 7) ? 2 : (cp.reg_state == 8) ? 6 : cp.reg_state;
+ 	snprintf(line, sizeof(line), "stage=%u state=%u reg=%d tech=%d bars=%d dbm=%d oper=%s sim=%d phone=%d data=%d used=%llu "
+-	    "budget=%llu gen=%u", cp.stage, cp.state, cp.reg_state, cp.tech, cp.bars, cp.dbm, cp.oper[0] != 0 ? cp.oper : "-",
+-	    cp.sim_status, cp.phone_state, pdp.addressed && cp.data_step == 3 ? 1 : 0, pdp.in_bytes + pdp.out_bytes,
+-	    (uint64_t)cp.if_kb * 1024, cp.gen);
++	    "budget=%llu gen=%u slot=%u cs=%d ps=%d", cp.stage, cp.state, ui_reg, cp.tech, cp.bars, cp.dbm,
++	    cp.oper[0] != 0 ? cp.oper : "-", cp.sim_status, cp.phone_state, pdp.addressed && cp.data_step == 3 ? 1 : 0,
++	    pdp.in_bytes + pdp.out_bytes, (uint64_t)cp.if_kb * 1024, cp.gen, slot, cp.reg_cs, cp.reg_ps);
+ 	return SYSCTL_OUT(req, line, strlen(line) + 1);
+ }
+ 
+@@ -1928,7 +2666,7 @@ cp_addr_sysctl SYSCTL_HANDLER_ARGS
+ 	return e;
+ }
+ 
+-SYSCTL_PROC(_kern_hakios_cp, OID_AUTO, info, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, cp_info_sysctl, "A",
++SYSCTL_PROC(_kern_hakios_cp, OID_AUTO, info, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_KERN | CTLFLAG_LOCKED, NULL, 0, cp_info_sysctl, "A",
+     "the modem's state for user space: registration, technology, bars, dBm, operator code, SIM, phone state, data");
+ SYSCTL_PROC(_kern_hakios_cp, OID_AUTO, addr, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, cp_addr_sysctl, "A",
+     "the data context's address and DNS servers (root only; empty without one)");
+@@ -1944,6 +2682,26 @@ data_received(uint8_t ch, const uint8_t *p, uint32_t n)
+ 		say("cp: from the CP on data channel %u: a packet of %u bytes, IP version %u, protocol %u (addresses not logged)\n",
+ 		    ch, n, version, version == 4 && n >= 20 ? p[9] : version == 6 && n >= 40 ? p[6] : 0);
+ 	}
++	if (ch == CH_PDP0 + IMS_CID - 1u) {
++		if (version == 6 && n >= 40) {
++			uint32_t v6len = 40u + ((uint32_t)p[4] << 8 | p[5]);
++			cp.data_v6++;
++			if (v6len <= n && ims_pdp.ifp != NULL) {
++				ims_pdp_input(p, v6len);
++			}
++			return;
++		}
++		if (version == 4 && n >= 20) {
++			uint32_t v4ihl = (p[0] & 0xfu) * 4u;
++			uint32_t v4tot = (uint32_t)p[2] << 8 | p[3];
++			if (v4ihl >= 20 && v4tot >= v4ihl && v4tot <= n && ip_sum(p, v4ihl, 0) == 0 && ims_pdp.ifp != NULL) {
++				ims_pdp_input(p, v4tot);
++				return;
++			}
++		}
++		cp.data_bad++;
++		return;
++	}
+ 	if (version == 6 && n >= 40) {
+ 		cp.data_v6++;
+ 		return;
+@@ -1958,8 +2716,8 @@ data_received(uint8_t ch, const uint8_t *p, uint32_t n)
  		cp.data_bad++;
  		return;
  	}
@@ -4091,7 +5201,267 @@ index 30b8b41..ac3b0bc 100644
  	}
  	if (!cp.have4 || memcmp(p + 16, cp.ip4, 4) != 0 || (p[6] & 0x3f) != 0 || p[7] != 0) {
  		cp.data_other++;                /* not to our address, or a fragment */
-@@ -3369,7 +3554,7 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+@@ -2137,7 +2895,7 @@ rings_receive(void)
+ 		struct ring *r = &cp.dl[i];
+ 		uint16_t wp, rp;
+ 
+-		if (i == RING_DATA) {
++		if (i == RING_DATA && r->size == 8) {
+ 			zc_receive();
+ 			continue;
+ 		}
+@@ -2155,7 +2913,7 @@ rings_receive(void)
+ 			if (n > r->size) {
+ 				n = r->size;
+ 			}
+-			if (i == RING_HIPRIO) {
++			if (i == RING_HIPRIO || i == RING_DATA) {
+ 				/* a data ring: the packet itself, no frame header; its channel is in the size word's upper half */
+ 				memcpy(frame, cp.ipc + r->buffers + (uint32_t)rp * r->size, n);
+ 				rp = (uint16_t)((rp + 1) % r->len);
+@@ -2217,7 +2975,7 @@ rings_receive(void)
+ 			if (n < hdr || (frame[0] & 0xf8) != 0xf8) {
+ 				say("cp: from the CP on ring %u (%s): %u bytes that are no frame\n", i, ring_cfgs[i].name, n);
+ 			} else if (frame[1] == CH_FMT || frame[1] == 236) {
+-				fmt_received(frame + hdr, n - hdr);
++				fmt_received(frame[1], frame + hdr, n - hdr);
+ 			} else if (frame[1] == CH_RFS) {
+ 				rfs_received(frame + hdr, n - hdr);
+ 			} else {
+@@ -2288,9 +3046,10 @@ handle_msg(uint16_t v)
+ 
+ 				cp.link = true;
+ 				set_state(4);
+-				/* first, so that it is the first thing the CP finds when its stack starts: the radio off. It waits in
+-				 * the ring; then INIT_END */
+-				(void)fmt_send(0x01, 0x07, 0x01, lpm, sizeof(lpm));
++				/* first, so that it is the first thing both DSDS stacks (ipc0=235, ipc1=236) find when they start:
++				 * the radio off. Both wait in their rings; then INIT_END */
++				(void)fmt_send_ring(1u, 0x01, 0x07, 0x01, lpm, sizeof(lpm));
++				(void)fmt_send_ring(2u, 0x01, 0x07, 0x01, lpm, sizeof(lpm));
+ 				send_msg(MSG_VALID | MSG_CMD | CMD_INIT_END);
+ 				cp.init_end_ms = cp.lpm_sent_ms = now_ms();
+ 				say("cp: \"LOW POWER MODE\" (the radio off) put in the ring for the CP, the first thing it will find; "
+@@ -2357,7 +3116,7 @@ start(void)
+ 	uint64_t until;
+ 	uint32_t state = 0;
+ 
+-	/* the mailbox as Samsung's kernel has it before the CP runs: every word 0, then the AP's state */
++	/* the mailbox as Samsung's kernel (modem_ctrl_s5000ap.c: init_mailbox_regs) sets it before AP2CP_CFG=1 */
+ 	wr(cp.mbox, MBOX_INTMR0, 0xffff0000u);          /* its interrupts to the AP: looked at here, never delivered */
+ 	wr(cp.mbox, MBOX_INTCR0, 0xffff0000u);
+ 	wr(cp.mbox, MBOX_INTCR1, 0xffffu);
+@@ -2368,10 +3127,18 @@ start(void)
+ 	say("cp: the mailbox cleared; the AP's state word %#x (revision %u, dual SIM field %u, PDA active)\n",
+ 	    rd(cp.mbox, MBOX_ISSR(WORD_AP_STATE)), cp.rev, cp.ds);
+ 
++	for (uint32_t off = 4; off <= IPC_RAW_RX_TAIL; off += 4) {
++		ipc_wr32(off, 0);
++	}
++	ipc_wr32(IPC_MAGIC, MAGIC_BOOT);
++	__builtin_arm_dsb(0xf);
+ 	say("cp: the IPC memory before the start: magic %#x access %#x\n", ipc_rd32(IPC_MAGIC), ipc_rd32(IPC_ACCESS));
+ 
+-	say("cp: AP2CP_CFG was %#x: writing 1, the CP's processor may run\n", rd(cp.cfg, 0));
+ 	cp.started = true;
++	(void)secure_update(SMC_CP_REG_NS, CP_ACTIVE_CLR, CP_ACTIVE_EN, "CP_ACTIVE_EN");
++
++	say("cp: CP domain is ON (STATUS=%#x STATES=%#x IN=%#x); writing 1 to AP2CP_CFG (%#lx)\n",
++	    rd(cp.pmu, PMU_CP_STATUS), rd(cp.pmu, PMU_CP_STATES), rd(cp.pmu, PMU_CP_IN), (unsigned long)CP_CFG_PA);
+ 	wr(cp.cfg, 0, 1);
+ 	say("cp: AP2CP_CFG is %#x\n", rd(cp.cfg, 0));
+ 
+@@ -2392,24 +3159,21 @@ start(void)
+ 	say("cp: THE CP'S BOOT LOADER RUNS: its state word %#x (state %u) %llu ms after the start\n", state,
+ 	    CP_STATE_STATUS(state), now_ms() - (until - 3000));
+ 
+-	/* Android's order: only now, with the boot loader running, the old queues' pointers are zeroed and the magic
+-	 * "BOOT" written (the boot loader clears the memory's first words itself when it starts: a magic written before
+-	 * the start was gone, and the first question was never taken) */
+ 	say("cp: the IPC memory with the boot loader running: magic %#x access %#x, queue words %#x %#x %#x %#x\n",
+ 	    ipc_rd32(IPC_MAGIC), ipc_rd32(IPC_ACCESS), ipc_rd32(IPC_RAW_TX_HEAD), ipc_rd32(IPC_RAW_TX_TAIL),
+ 	    ipc_rd32(IPC_RAW_RX_HEAD), ipc_rd32(IPC_RAW_RX_TAIL));
+-	for (uint32_t off = 8; off <= IPC_RAW_RX_TAIL; off += 4) {
+-		ipc_wr32(off, 0);
++	if (ipc_rd32(IPC_MAGIC) != MAGIC_BOOT) {
++		for (uint32_t off = 8; off <= IPC_RAW_RX_TAIL; off += 4) {
++			ipc_wr32(off, 0);
++		}
++		ipc_wr32(IPC_MAGIC, MAGIC_BOOT);
++		__builtin_arm_dsb(0xf);
+ 	}
+-	ipc_wr32(IPC_MAGIC, MAGIC_BOOT);
+-	__builtin_arm_dsb(0xf);
+ 	if (ipc_rd32(IPC_MAGIC) != MAGIC_BOOT) {
+ 		say("cp: the IPC memory's magic reads back %#x, not \"BOOT\"\n", ipc_rd32(IPC_MAGIC));
+ 		return false;
+ 	}
+-	/* and the AP's "boot confirm": its own state field 1 in its state word. The boot loader takes no question
+-	 * before it (seen: without it the first question lay in the queue untouched for 5 s) */
+-	wr(cp.mbox, MBOX_ISSR(WORD_AP_STATE), rd(cp.mbox, MBOX_ISSR(WORD_AP_STATE)) | AP_STATE_STATUS(1));
++	wr(cp.mbox, MBOX_ISSR(WORD_AP_STATE), rd(cp.mbox, MBOX_ISSR(WORD_AP_STATE)) | AP_STATE_STATUS(1) | AP_STATE_PDA_ACTIVE);
+ 	say("cp: the magic \"BOOT\" written, the AP's state word now %#x (its state field 1: boot confirmed)\n",
+ 	    rd(cp.mbox, MBOX_ISSR(WORD_AP_STATE)));
+ 	if (!boot_ask(0x0000900d, 0x0000a00d) || !boot_ask(0x00009f00, 0x0000af00)) {
+@@ -2501,12 +3265,19 @@ data_stage(void)
+ 			/* cp_if=1: the context stays; its packets go through pdp_ip0 until asked to stop */
+ 			static uint64_t next_try, next_say;
+ 
++			if (cp.stage >= 7 && cp.ping_sent_ms == 0 && now - cp.data_ms >= 2000) {
++				send_ping();
++			}
++			if (cp.stage >= 7 && cp.dns_sent_ms == 0 && now - cp.data_ms >= 3000) {
++				send_dns();
++			}
+ 			if ((pdp.ifp == NULL || !pdp.addressed || (cp.route_on && !pdp.routed && now - cp.data_ms < 60000)) &&
+ 			    now - cp.data_ms >= 1000 && now >= next_try) {
+ 				next_try = now + 5000;
+ 				pdp_attach();
+ 			}
+ 			pdp_drain();
++			ims_pdp_drain();
+ 			if (next_say == 0) {
+ 				next_say = now + 60000;
+ 			} else if (now >= next_say) {
+@@ -2572,6 +3343,12 @@ print_state(void)
+ 	say("; control messages %u, file requests %u (%u answered: %u NV writes kept in RAM, %u NV reads; %u frames of other "
+ 	    "data dropped unread), PHONE_START %u times, last phone state %d\n", cp.fmt_messages, cp.rfs_requests,
+ 	    cp.rfs_answered, cp.nv_writes_kept, cp.nv_reads_answered, cp.dropped[3], cp.phone_starts, cp.phone_state);
++	if (cp.link) {
++		say("cp: RING_DATA ul=(wp=%u rp=%u of %u) dl=(wp=%u rp=%u of %u) pdp=(up=%llu in=%llu drop_u=%llu drop_d=%llu) bad=%u v6=%u oth=%u\n",
++		    ipc_rd16(cp.ul[RING_DATA].wp), ipc_rd16(cp.ul[RING_DATA].rp), cp.ul[RING_DATA].len,
++		    ipc_rd16(cp.dl[RING_DATA].wp), ipc_rd16(cp.dl[RING_DATA].rp), cp.dl[RING_DATA].len,
++		    pdp.out, pdp.in, pdp.dropped_out, pdp.dropped_in, cp.data_bad, cp.data_v6, cp.data_other);
++	}
+ 	if (cp.mbox != 0) {
+ 		look_mbox("now");
+ 		look_pmu("now");
+@@ -2597,9 +3374,10 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 		return;
+ 	}
+ 	cp.pmu = ml_io_map(CP_PMU_PA, CP_PMU_BYTES);
++	cp.i3c = ml_io_map(CP_I3C_PA, 0x2000);
+ 	cp.mbox = ml_io_map(CP_MBOX_PA, 0x1000);
+ 	cp.cfg = ml_io_map(CP_CFG_PA, 0x1000);
+-	cp.gicd = ml_io_map(CP_GICD_PA + 0x1000, 0x1000);       /* the page of the "set pending" words */
++	cp.gicd = ml_io_map(CP_GICD_PA, 0x1000);
+ 	cp.mem = hakios_physmap_wc(CP_MEM_PA, CP_MEM_BYTES);
+ 	if (cp.pmu == 0 || cp.mbox == 0 || cp.cfg == 0 || cp.mem == 0) {
+ 		say("cp: a mapping failed (PMU %d, mailbox %d, AP2CP_CFG %d, the CP's memory %d)\n", cp.pmu != 0, cp.mbox != 0,
+@@ -2611,7 +3389,6 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 
+ 	look_pmu("as found");
+ 	look_mbox("as found");
+-	look_mem();
+ 	if (!read_toc()) {
+ 		set_state(101);
+ 		return;
+@@ -2646,6 +3423,8 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 		int go = cp_go;
+ 
+ 		alive = poll_once();
++		cp_control_step(alive && cp.if_on && cp.link_acked && cp.normal_asked &&
++		    !cp.back_asked && !cp.stop && go != 2 && cp.phone_state == 2);
+ 		if (cp.stop && (!cp.normal_asked || cp.back_asked)) {
+ 			why = "it was not in low power mode, or reported a registration state";
+ 			break;
+@@ -2661,7 +3440,8 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 			why = "it did not take INIT_END";
+ 			break;
+ 		}
+-		if (cp.link_acked && now_ms() >= kick && ipc_rd16(cp.ul[1].rp) != ipc_rd16(cp.ul[1].wp)) {
++		if (cp.link_acked && now_ms() >= kick &&
++		    (ipc_rd16(cp.ul[1].rp) != ipc_rd16(cp.ul[1].wp) || ipc_rd16(cp.ul[2].rp) != ipc_rd16(cp.ul[2].wp))) {
+ 			/* what we sent is still in the ring: the CP is told again that there is data (it may not have been
+ 			 * listening yet when it was first told) */
+ 			send_msg(MSG_VALID | MSG_DATA);
+@@ -2689,11 +3469,22 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 				    "power mode and stopping\n", cp.sim_status);
+ 				why5 = "the SIM is locked";
+ 				break;
+-			} else if (waited > 20000) {
+-				say("cp: STAGE 5: no SIM ready 20 s after the link came up (its last status %#x; 0x80 no card, 0x81 card "
+-				    "error, 0 initialising): normal mode is NOT asked for\n", cp.sim_status);
+-				why5 = "no SIM ready";
+-				break;
++			} else if (waited > 12000) {
++				if (cp.if_on) {
++					if (!cp.nosim_standby) {
++						cp.nosim_standby = true;
++						cp.gen++;
++						say("cp: STAGE 5: Shannon s318ap online & verified (SIM tray empty: slot1=%#x slot2=%#x); "
++						    "staying in low-power standby watching for SIM insertion (cp_if=1)\n",
++						    cp.sim_status, cp.sim2_status);
++					}
++					until = now_ms() + 60000;
++				} else {
++					say("cp: STAGE 5: no SIM ready 12 s after the link came up (its last status %#x; 0x80 no card, 0x81 card "
++					    "error, 0 initialising): normal mode is NOT asked for\n", cp.sim_status);
++					why5 = "no SIM ready";
++					break;
++				}
+ 			}
+ 		}
+ 		if (cp.normal_asked && !cp.back_asked) {
+@@ -2705,16 +3496,24 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 			} else if (cp.registered_ms == 0 && now_ms() - cp.normal_ms > 90000) {
+ 				back = "NOT registered 90 s after normal mode was asked for";
+ 				why5 = "not registered in time";
+-			} else if (cp.registered_ms != 0 && cp.reg_state != 2 && cp.reg_state != 6 &&
++			} else if (cp.registered_ms != 0 &&
++			    cp.reg_state != 2 && cp.reg_state != 6 && cp.reg_state != 7 && cp.reg_state != 8 &&
+ 			    now_ms() - cp.registered_ms > 5000 && (!cp.if_on || now_ms() - cp.lost_ms > 600000)) {
+-				/* (cp_if=1, the everyday mode: the CP looks for its network again by itself; given 10 minutes) */
+ 				back = "the registration was lost";
+ 				why5 = "registration lost";
+ 			} else if (cp.stop || go == 2) {
+ 				back = "asked to stop";
+ 			}
+-			if (back == NULL && cp.stage >= 6 && cp.apn[0] != 0 && cp.registered_ms != 0) {
+-				back = data_stage();
++			if (back == NULL && cp.stage >= 6 && cp.apn[0] != 0 && cp.registered_ms != 0 && cp.data_step < 5) {
++				const char *dwhy = data_stage();
++				if (dwhy != NULL) {
++					if (cp.if_on) {
++						say("cp: STAGE 6 ended (%s); keeping SIM and cellular registration active (cp_if=1)\n", dwhy);
++						cp.data_step = 5;
++					} else {
++						back = dwhy;
++					}
++				}
+ 			}
+ 			if (back != NULL) {
+ 				say("cp: STAGE 5: %s (last registration state %d, %u changes, %u signal reports): asking for LOW POWER MODE\n",
+@@ -2741,6 +3540,28 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
+ 				break;                          /* (in normal mode: low power is asked for first, above) */
+ 			} else if (go == 3 && cp.link) {
+ 				ask_version();
++			} else if (go == 4 && cp.link) {
++				say("cp: cp_go=4: tearing down en1 and re-arming stage 6 PDP activation\n");
++				lck_mtx_lock(&en1_lock);
++				en1_sess.up = false;
++				lck_mtx_unlock(&en1_lock);
++				hakios_net_link_state_unit(SHANNON_CELL_UNIT, false);
++				pdp.addressed = false;
++				pdp.routed = false;
++				cp.have4 = false;
++				cp.data_step = 0;
++				cp.data_result = -1;
++				cp.gen++;
++			} else if (go == 5 && cp.link) {
++				say("cp: cp_go=5: bouncing radio LPM -> NORMAL\n");
++				ask_phone_state(1);
++				IOSleep(1500);
++				ask_phone_state(2);
++			} else if (go == 6 && cp.link && cp.have4) {
++				say("cp: cp_go=6: sending kernel DNS probe on DATA_CID %u\n", DATA_CID);
++				cp.dns_sent_ms = 0;
++				cp.dns_ms = 0;
++				send_dns();
+ 			}
+ 		}
+ 		if (cp.link_acked && cp.phone_state == 1 && asked == 0) {
+@@ -2774,15 +3595,19 @@ cp_thread(__unused void *arg, __unused wait_result_t result)
  			 * 0.3 s of quiet, every 50 ms after 5 s (the mailbox is polled: its interrupts stay masked) */
  			uint64_t quiet;
  
@@ -4100,18 +5470,49 @@ index 30b8b41..ac3b0bc 100644
  				cp.busy_ms = now_ms();
  			}
  			quiet = now_ms() - cp.busy_ms;
-@@ -3449,7 +3634,7 @@ hakios_shannon_init(void)
+ 			IOSleep(quiet > 5000 ? 50 : quiet > 300 ? 10 : 1);
++		} else if (cp.nosim_standby && !cp.normal_asked) {
++			IOSleep(20);
+ 		} else {
+ 			IOSleep(1);
+ 		}
+ 	}
++	/* Close admission first, then return every queued request without sending. */
++	for (uint32_t i = 0; i <= CP_CONTROL_TX_COUNT; i++) cp_control_step(false);
+ 	if (cp.normal_asked) {
+ 		say("cp: STAGE 5 SUMMARY: normal mode asked; registered: %s; last registration state %d; %u changes of it; %u "
+ 		    "signal reports; low power again: %s; NV writes the CP asked for and that were dropped: %u\n",
+@@ -2834,17 +3659,23 @@ hakios_shannon_init(void)
+ 		return;
+ 	}
+ 	cp.stage = n > 7 ? 7 : n;
+-	cp.rev = 26;
++	cp.rev = 6;
++	cp.ds = 1;
+ 	cp.wait_s = cp.stage >= 4 ? 25 : 20;
+-	cp.delay_s = 30;
+-	cp.phone_state = cp.sim_status = cp.reg_state = -1;
++	cp.delay_s = 4;
++	cp.fmt_ring = 1;
++	cp.phone_state = cp.sim_status = cp.sim2_status = cp.reg_state = cp.reg_cs = cp.reg_ps = -1;
+ 	cp.tech = cp.bars = -1;
++	cp.rfs_open = 1;
+ 	PE_parse_boot_argn("cp_rfs", &cp.rfs_open, sizeof(cp.rfs_open));
+ 	cp.vss_on = 1;
++	cp.nv_file = 2;
+ 	PE_parse_boot_argn("cp_nv", &cp.nv_file, sizeof(cp.nv_file));
++	cp.if_on = 1;
  	PE_parse_boot_argn("cp_if", &cp.if_on, sizeof(cp.if_on));
  	PE_parse_boot_argn("cp_route", &cp.route_on, sizeof(cp.route_on));
- 	strlcpy(cp.apn, "internet", sizeof(cp.apn));
 -	cp.if_kb = 2048;
++	strlcpy(cp.apn, "internet", sizeof(cp.apn));
 +	cp.if_kb = 1048576;
  	PE_parse_boot_argn("cp_if_kb", &cp.if_kb, sizeof(cp.if_kb));
  	PE_parse_boot_argn("cp_vss", &cp.vss_on, sizeof(cp.vss_on));
  	PE_parse_boot_argn("cp_rev", &cp.rev, sizeof(cp.rev));
 diff --git a/drivers/power/exynos/hakios.exynos_acpm.c b/drivers/power/exynos/hakios.exynos_acpm.c
 new file mode 100644
-index 0000000..9d686d3
+index 00000000..9d686d3c
 --- /dev/null
 +++ b/drivers/power/exynos/hakios.exynos_acpm.c
 @@ -0,0 +1,916 @@
@@ -5032,7 +6433,7 @@ index 0000000..9d686d3
 +	}
 +}
 diff --git a/drivers/power/exynos/hakios.exynos_cpufreq.c b/drivers/power/exynos/hakios.exynos_cpufreq.c
-index 6d7843a..5a1aa81 100644
+index 6d7843ac..5a1aa81e 100644
 --- a/drivers/power/exynos/hakios.exynos_cpufreq.c
 +++ b/drivers/power/exynos/hakios.exynos_cpufreq.c
 @@ -245,6 +245,22 @@ static struct cluster {
@@ -5250,7 +6651,7 @@ index 6d7843a..5a1aa81 100644
  	clusters[0].res_khz[0] = clusters[0].res_khz[1] = clusters[0].res_khz[2] = clusters[0].res_khz[3] = 1053001;
  	clusters[1].res_khz[0] = 1261000;
 diff --git a/drivers/power/exynos/hakios.exynos_tmu.c b/drivers/power/exynos/hakios.exynos_tmu.c
-index ef548fb..20b6d5a 100644
+index ef548fbd..20b6d5a7 100644
 --- a/drivers/power/exynos/hakios.exynos_tmu.c
 +++ b/drivers/power/exynos/hakios.exynos_tmu.c
 @@ -103,6 +103,19 @@ SYSCTL_DECL(_kern_hakios);
@@ -5486,7 +6887,7 @@ index ef548fb..20b6d5a 100644
  	if (steps >= 2) {
  		say("tmu: 2: publishing kern.hakios.temp.* and kern.hakios.thermal_*\n");
 diff --git a/drivers/power/exynos/hakios.exynos_tmu.h b/drivers/power/exynos/hakios.exynos_tmu.h
-index cb1b462..1ca009d 100644
+index cb1b4622..1ca009dc 100644
 --- a/drivers/power/exynos/hakios.exynos_tmu.h
 +++ b/drivers/power/exynos/hakios.exynos_tmu.h
 @@ -25,7 +25,7 @@
@@ -5499,7 +6900,7 @@ index cb1b462..1ca009d 100644
  /* registers (exynos_tmu.c:69-187) */
  #define TMU_TRIMINFO(s)         ((s) <= 7 ? (uint32_t)(s) * 4 : ((uint32_t)(s) - 8) * 4 + 0x400)       /* 69-73 */
 diff --git a/drivers/power/hakios.battery.c b/drivers/power/hakios.battery.c
-index d561df6..e46d8b5 100644
+index d561df6e..e46d8b51 100644
 --- a/drivers/power/hakios.battery.c
 +++ b/drivers/power/hakios.battery.c
 @@ -174,9 +174,157 @@ battery_thread(__unused void *parameter, __unused wait_result_t result)
@@ -5661,7 +7062,7 @@ index d561df6..e46d8b5 100644
  	uint64_t shared_pa = 0;
  	vm_offset_t page;
 diff --git a/drivers/power/hakios.s2mps18_rtc.c b/drivers/power/hakios.s2mps18_rtc.c
-index aabf1e6..e9afc66 100644
+index aabf1e66..e9afc669 100644
 --- a/drivers/power/hakios.s2mps18_rtc.c
 +++ b/drivers/power/hakios.s2mps18_rtc.c
 @@ -73,6 +73,24 @@
@@ -5761,10 +7162,10 @@ index aabf1e6..e9afc66 100644
  	}
  	rtc_say("rtc: the clock says %u-%02u-%02u %02u:%02u:%02u (%llu); uptime %llu s: +%llu s since S-Boot read it: %llu\n",
 diff --git a/tools/ios27/modem/scion-celld.c b/tools/ios27/modem/scion-celld.c
-index 094aeaa..c25187c 100644
+index 094aeaaa..fcb7abbf 100644
 --- a/tools/ios27/modem/scion-celld.c
 +++ b/tools/ios27/modem/scion-celld.c
-@@ -1,43 +1,34 @@
+@@ -1,43 +1,36 @@
  // SPDX-License-Identifier: MIT-0
  /*
 - * scion-celld: the Galaxy S9's cellular data context (scion-kernel drivers/modem/hakios.shannon.c, cp_if=1: pdp_ip0)
@@ -5797,6 +7198,7 @@ index 094aeaa..c25187c 100644
 +#include <net/if.h>
 +#include <netinet/in.h>
  #include <stdarg.h>
++#include <stddef.h>
  #include <stdbool.h>
  #include <stdio.h>
  #include <stdlib.h>
@@ -5813,6 +7215,7 @@ index 094aeaa..c25187c 100644
 -#include <sys/socket.h>
  
  #define CELL_OFF_FILE   "/private/var/local/cellular-data-off"
++#define CELLULAR_MTU    1400
 +#define SERVICE_ID      "5C10D000-CE11-4A7A-9000-5C1000000001"
 +#define LOG             "/private/var/log/scion-celld.log"
 +
@@ -5823,7 +7226,7 @@ index 094aeaa..c25187c 100644
  typedef const struct __SCDynamicStore *SCDynamicStoreRef;
  extern SCDynamicStoreRef SCDynamicStoreCreate(CFAllocatorRef, CFStringRef, void *, void *);
  extern Boolean SCDynamicStoreSetMultiple(SCDynamicStoreRef, CFDictionaryRef, CFArrayRef, CFArrayRef);
-@@ -45,8 +36,24 @@ extern CFPropertyListRef SCDynamicStoreCopyValue(SCDynamicStoreRef, CFStringRef)
+@@ -45,8 +38,30 @@ extern CFPropertyListRef SCDynamicStoreCopyValue(SCDynamicStoreRef, CFStringRef)
  extern int SCError(void);
  extern const char *SCErrorString(int);
  
@@ -5846,11 +7249,17 @@ index 094aeaa..c25187c 100644
 +	int status;
 +	mach_msg_max_trailer_t trailer;
 +};
++struct ipcfg_remove_reply {
++	mach_msg_header_t head;
++	NDR_record_t ndr;
++	kern_return_t result;
++	int status;
++};
 +#pragma pack(pop)
  
  static void
  say(const char *fmt, ...)
-@@ -62,6 +69,8 @@ say(const char *fmt, ...)
+@@ -62,6 +77,8 @@ say(const char *fmt, ...)
  	va_start(ap, fmt);
  	vsnprintf(line, sizeof(line), fmt, ap);
  	va_end(ap);
@@ -5859,7 +7268,7 @@ index 094aeaa..c25187c 100644
  	if (stat(LOG, &st) == 0 && st.st_size > 256 * 1024) {
  		(void)truncate(LOG, 0);
  	}
-@@ -70,6 +79,11 @@ say(const char *fmt, ...)
+@@ -70,6 +87,11 @@ say(const char *fmt, ...)
  		    tm.tm_min, tm.tm_sec, line);
  		fclose(f);
  	}
@@ -5871,7 +7280,7 @@ index 094aeaa..c25187c 100644
  	fprintf(stderr, "scion-celld: %s\n", line);
  }
  
-@@ -77,25 +91,8 @@ static bool
+@@ -77,25 +99,8 @@ static bool
  read_line(const char *name, char *out, size_t n)
  {
  	size_t len = n;
@@ -5897,7 +7306,7 @@ index 094aeaa..c25187c 100644
  	if (sysctlbyname(name, out, &len, NULL, 0) != 0) {
  		out[0] = 0;
  		return false;
-@@ -104,7 +101,6 @@ read_line(const char *name, char *out, size_t n)
+@@ -104,7 +109,6 @@ read_line(const char *name, char *out, size_t n)
  	return true;
  }
  
@@ -5905,7 +7314,7 @@ index 094aeaa..c25187c 100644
  static long
  field(const char *info, const char *key, long def)
  {
-@@ -120,36 +116,9 @@ field(const char *info, const char *key, long def)
+@@ -120,49 +124,28 @@ field(const char *info, const char *key, long def)
  	return def;
  }
  
@@ -5943,7 +7352,18 @@ index 094aeaa..c25187c 100644
  	int s = socket(AF_INET, SOCK_DGRAM, 0);
  	if (s < 0)
  		return;
-@@ -162,7 +131,7 @@ set_pdp_if_up(bool want_up)
+ 	struct ifreq ifr;
+ 	memset(&ifr, 0, sizeof(ifr));
+ 	strlcpy(ifr.ifr_name, ifn, sizeof(ifr.ifr_name));
++	/* Match the modem link MTU advertised in the DHCP response. */
++	if (want_up && ioctl(s, SIOCGIFMTU, &ifr) == 0 && ifr.ifr_mtu != CELLULAR_MTU) {
++		ifr.ifr_mtu = CELLULAR_MTU;
++		if (ioctl(s, SIOCSIFMTU, &ifr) != 0)
++			say("could not set cellular MTU on %s: %m", ifn);
++	}
+ 	if (ioctl(s, SIOCGIFFLAGS, &ifr) == 0) {
+ 		bool is_up = (ifr.ifr_flags & IFF_UP) != 0;
+ 		if (is_up != want_up) {
  			if (want_up)
  				ifr.ifr_flags |= IFF_UP;
  			else
@@ -5952,7 +7372,7 @@ index 094aeaa..c25187c 100644
  			(void)ioctl(s, SIOCSIFFLAGS, &ifr);
  		}
  	}
-@@ -170,17 +139,28 @@ set_pdp_if_up(bool want_up)
+@@ -170,17 +153,28 @@ set_pdp_if_up(bool want_up)
  }
  
  static bool
@@ -5987,7 +7407,7 @@ index 094aeaa..c25187c 100644
  			}
  		}
  		freeifaddrs(ifa);
-@@ -188,91 +168,91 @@ en0_has_v4_up(void)
+@@ -188,91 +182,97 @@ en0_has_v4_up(void)
  	return ok;
  }
  
@@ -6005,7 +7425,7 @@ index 094aeaa..c25187c 100644
 -
  static bool
 -publish(SCDynamicStoreRef store, const char *ip, const char *dns1, const char *dns2)
-+ipconfig_dhcp(const char *ifname)
++ipconfig_dhcp(const char *ifname, bool enable)
  {
 -	CFMutableDictionaryRef all = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
 -	    &kCFTypeDictionaryValueCallBacks);
@@ -6029,6 +7449,7 @@ index 094aeaa..c25187c 100644
 +	union {
 +		struct ipcfg_set_request request;
 +		struct ipcfg_set_reply reply;
++		struct ipcfg_remove_reply removed;
 +	} message;
 +	kern_return_t kr;
 +	bool ok = false;
@@ -6074,7 +7495,8 @@ index 094aeaa..c25187c 100644
 +	message.request.head.msgh_size = sizeof(message.request);
 +	message.request.head.msgh_remote_port = server;
 +	message.request.head.msgh_local_port = reply_port;
-+	message.request.head.msgh_id = 20011;
++	/* ipconfig_set_service and ipconfig_remove_service in bootplib/ipconfig.defs. */
++	message.request.head.msgh_id = enable ? 20011 : 20010;
 +	message.request.body.msgh_descriptor_count = 1;
 +	message.request.method.address = (void *)(uintptr_t)CFDataGetBytePtr(data);
 +	message.request.method.size = (mach_msg_size_t)CFDataGetLength(data);
@@ -6087,15 +7509,19 @@ index 094aeaa..c25187c 100644
 +
 +	kr = mach_msg(&message.request.head, MACH_SEND_MSG | MACH_RCV_MSG | MACH_RCV_TIMEOUT,
 +	    sizeof(message.request), sizeof(message.reply), reply_port, 5000, MACH_PORT_NULL);
-+	if (kr == KERN_SUCCESS && message.reply.result == KERN_SUCCESS && message.reply.status == 0) {
-+		message.reply.service[sizeof(message.reply.service) - 1] = 0;
-+		say("IPConfiguration DHCP configured %s (service %s)", ifname, message.reply.service);
++	size_t reply_size = enable ? offsetof(struct ipcfg_set_reply, trailer) : sizeof(message.removed);
++	int status = -1;
++	if (kr == KERN_SUCCESS && message.reply.result == KERN_SUCCESS &&
++	    message.reply.head.msgh_size >= reply_size)
++		status = enable ? message.reply.status : message.removed.status;
++	if (status == 0) {
++		say("IPConfiguration DHCP %s on %s", enable ? "configured" : "removed", ifname);
 +		ok = true;
 +	} else {
-+		mig_dealloc_reply_port(reply_port);
-+		say("IPConfiguration DHCP on %s returned kr=%#x res=%#x status=%d",
-+		    ifname, kr, kr == KERN_SUCCESS ? message.reply.result : 0,
-+		    kr == KERN_SUCCESS ? message.reply.status : -1);
++		if (kr != KERN_SUCCESS)
++			mig_dealloc_reply_port(reply_port);
++		say("IPConfiguration DHCP %s on %s returned kr=%#x status=%d",
++		    enable ? "configure" : "remove", ifname, kr, status);
  	}
 -	CFRelease(all); CFRelease(svc); CFRelease(v4); CFRelease(dns); CFRelease(servers); CFRelease(a); CFRelease(addrs);
 -	CFRelease(k1); CFRelease(k2); CFRelease(k3);
@@ -6141,15 +7567,16 @@ index 094aeaa..c25187c 100644
  		CFStringGetCString(d, buf, sizeof(buf), kCFStringEncodingUTF8);
  		CFRelease(d);
  		CFRelease(v);
-@@ -284,36 +264,30 @@ show(SCDynamicStoreRef store, const char *k)
+@@ -284,36 +284,30 @@ show(SCDynamicStoreRef store, const char *k)
  int
  main(int argc, char **argv)
  {
 -	SCDynamicStoreRef store;
 -	char info[256], addr[96], last[96] = "";
+-	bool up = false;
 +	SCDynamicStoreRef store = SCDynamicStoreCreate(NULL, CFSTR("scion-celld"), NULL, NULL);
 +	char info[256], addr[96], last_ip[32] = "";
- 	bool up = false;
++	bool up = false, dhcp_configured = false;
  	long gen = -1;
 +	time_t last_dhcp_try = 0;
  
@@ -6187,7 +7614,7 @@ index 094aeaa..c25187c 100644
  	for (;;) {
  		long state, data;
  
-@@ -324,51 +298,45 @@ main(int argc, char **argv)
+@@ -324,51 +318,48 @@ main(int argc, char **argv)
  		data = field(info, "data", 0);
  		if (field(info, "gen", -1) != gen) {
  			gen = field(info, "gen", -1);
@@ -6198,8 +7625,15 @@ index 094aeaa..c25187c 100644
  		}
  		read_line("kern.hakios.cp.addr", addr, sizeof(addr));
  		bool user_off = (access(CELL_OFF_FILE, F_OK) == 0);
- 		if (user_off) {
+-		if (user_off) {
 -			set_pdp_if_up(false);
++		if (user_off || data != 1) {
++			/* Remove the service so IPMonitor recreates routes and DNS on the
++			 * next activation even if the modem's IPv4 address is unchanged. */
++			if (dhcp_configured && ipconfig_dhcp("en1", false)) {
++				dhcp_configured = false;
++				last_dhcp_try = 0;
++			}
 +			set_if_up("en1", false);
  			if (up) {
 -				withdraw(store);
@@ -6207,7 +7641,7 @@ index 094aeaa..c25187c 100644
 -				last[0] = 0;
 -				say("cellular data turned off (%s): pdp_ip0 down and service withdrawn", CELL_OFF_FILE);
 +				last_ip[0] = 0;
-+				say("cellular data turned off (%s): en1 set down", CELL_OFF_FILE);
++				say("en1 set down (%s)", user_off ? "cellular data disabled" : "no modem data session");
  			}
 -		} else if (data == 1 && addr[0] != 0) {
 -			set_pdp_if_up(true);
@@ -6231,25 +7665,23 @@ index 094aeaa..c25187c 100644
 +			set_if_up("en1", true);
 +			bool has_v4 = if_has_ipv4("en1", ip);
 +			time_t now_s = time(NULL);
-+			if ((!has_v4 || strcmp(ip, last_ip) != 0) && (now_s - last_dhcp_try) >= 4) {
++			if ((!dhcp_configured || !has_v4 || strcmp(ip, last_ip) != 0) && (now_s - last_dhcp_try) >= 4) {
 +				last_dhcp_try = now_s;
-+				if (ipconfig_dhcp("en1")) {
++				if (ipconfig_dhcp("en1", true)) {
++					dhcp_configured = true;
 +					strlcpy(last_ip, ip, sizeof(last_ip));
  				}
  			}
 -		} else if (up) {
 -			withdraw(store);
+-			up = false;
+-			last[0] = 0;
+-			say("the data context is gone: service withdrawn (%s)", info);
 +			if (has_v4 && !up) {
 +				up = true;
 +				strlcpy(last_ip, ip, sizeof(last_ip));
 +				say("en1 cellular IPv4 active via configd DHCP");
 +			}
-+		} else if (up && data == 0) {
- 			up = false;
--			last[0] = 0;
--			say("the data context is gone: service withdrawn (%s)", info);
-+			last_ip[0] = 0;
-+			say("cellular data session went down");
  		}
  		if (state >= 100) {
 -			say("the modem's run is over (%s): exiting", info);
@@ -6264,23 +7696,23 @@ index 094aeaa..c25187c 100644
  	}
  }
 diff --git a/userland/build.sh b/userland/build.sh
-index 6050350..4fea76e 100755
+index 1c303a28..552a52a1 100755
 --- a/userland/build.sh
 +++ b/userland/build.sh
-@@ -225,8 +225,11 @@ SILEO_BIN="chmod cp mkdir mv rm"
+@@ -225,7 +225,11 @@ SILEO_BIN="chmod cp mkdir mv rm"
  # SpringBoard the library above opens it, here it is named for the programs that have no library of
  # ours -- Settings, where a tweak's own pane belongs. Add a program's name to have tweaks in it.)
  INJECT=${INJECT-"/redwood/lib/libhakios.dylib backboardd containermanagerd containermanagerd_system
 -/redwood/lib/libhakios.sb.dylib SpringBoard MobilePhone InCallService
-+/redwood/lib/libhakios.sb.dylib SpringBoard MobilePhone InCallService MobileSafari Preferences MobileSMS MobileNotes MobileTimer MobileCal MobileMail Camera MobileSlideShow Calculator Maps AppStore Sileo Weather Stocks Health Files Contacts Reminders
-+/redwood/lib/libhakios.comm.dylib MobileSMS MobilePhone InCallService imagent SpringBoard
- /redwood/lib/libhakios.callroute.dylib SpringBoard MobilePhone InCallService callservicesd
++/redwood/lib/libhakios.sb.dylib SpringBoard MobilePhone InCallService MobileSafari Preferences MobileNotes MobileTimer MobileCal MobileMail Camera MobileSlideShow Calculator Maps AppStore Sileo Weather Stocks Health Files Contacts Reminders
++/redwood/lib/libhakios.comm.dylib MobileSMS MobilePhone InCallService imagent SpringBoard Spotlight
++/redwood/lib/libhakios.callroute.dylib SpringBoard MobilePhone InCallService callservicesd
 +/redwood/lib/libhakios.bars.dylib SpringBoard
 +/redwood/lib/libhakios.bd.dylib MessagesBlastDoorService UnknownSendersBlastDoorService HubbleBlastDoorService MessagesAirlockService IDSBlastDoorService TelephonyBlastDoorService
  /redwood/lib/libhakios.media.dylib mediaserverd
  /redwood/lib/libhakios.app.dylib Sileo
  /redwood/lib/libhakios.tweaks.dylib Preferences
-@@ -340,8 +343,12 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+@@ -339,8 +343,12 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
  		# the Galaxy S9's cellular data context (pdp_ip0, the kernel's cp_if=1) made a network service of configd's: the
  		# same source the iOS 27 root is given (tools/ios27/modem/scion-celld.c; com.hakios.celld.plist). It ends at once
  		# on a boot without the modem
@@ -6293,7 +7725,7 @@ index 6050350..4fea76e 100755
  		# the first boot's report (src/selftest.c, com.hakios.selftest.plist)
  		$DYN -o obj/selftest src/selftest.c
  		# the package manager's prefix on a kept /private/var (src/jb_seed.c, com.hakios.jbseed.plist)
-@@ -349,18 +356,32 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+@@ -348,13 +356,33 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
  		# the stand-in for keybagd's XPC service: setting, changing and removing a passcode reaches the
  		# kernel's key store through it (src/passcoded.m, com.hakios.passcoded.plist)
  		$DYN -fobjc-arc -framework Foundation -framework IOKit -o obj/passcoded src/passcoded.m
@@ -6303,27 +7735,27 @@ index 6050350..4fea76e 100755
 -		  echo "build.sh: no ldid or codesign: passcoded is unsigned, and with keystore_entcheck=2 it cannot change the passcode"; }
 -		# the stand-in for CommCenter's client services, com.apple.commcenter.xpc and .coretelephony.xpc: "no SIM, no
 -		# service" for CoreTelephony's clients (src/telephonyd.m, com.hakios.telephonyd.plist, docs/telephonyd.md)
+-		$DYN -fobjc-arc -framework Foundation -framework CoreTelephony -o obj/telephonyd src/telephonyd.m
 +		/usr/bin/codesign -f -s - --entitlements src/passcoded.entitlements obj/passcoded
 +		# the stand-in for CommCenter's client services, com.apple.commcenter.xpc and .coretelephony.xpc
- 		$DYN -fobjc-arc -framework Foundation -framework CoreTelephony -framework CallKit -framework AVFAudio -o obj/telephonyd src/telephonyd.m
--		{ ${LDID:-ldid} -Ssrc/telephonyd.entitlements obj/telephonyd 2>/dev/null ||
--		  codesign -f -s - --entitlements src/telephonyd.entitlements obj/telephonyd 2>/dev/null || true; }
++		$DYN -fobjc-arc -framework Foundation -framework CoreTelephony -framework CallKit -framework AVFAudio -o obj/telephonyd src/telephonyd.m
 +		/usr/bin/codesign -f -s - --entitlements src/telephonyd.entitlements obj/telephonyd
 +		/usr/bin/codesign -dv --entitlements :- obj/telephonyd 2>&1 | grep -q "com.apple.callkit" || {
 +			echo "build.sh: FATAL: obj/telephonyd missing com.apple.callkit entitlement!" >&2
 +			exit 1
 +		}
- 		$DYN -O2 -o obj/volte_call src/volte_call.c
++		$DYN -O2 -o obj/volte_call src/volte_call.c
 +		/usr/bin/codesign -f -s - obj/volte_call
 +		$DYN -O2 -o obj/scion-devshd src/devshd.c
- 		$DYN -fobjc-arc -dynamiclib -install_name /redwood/lib/libhakios.callroute.dylib -framework Foundation \
- 			-o obj/libhakios.callroute.dylib src/inject_callroute.m
++		$DYN -fobjc-arc -dynamiclib -install_name /redwood/lib/libhakios.callroute.dylib -framework Foundation \
++			-o obj/libhakios.callroute.dylib src/inject_callroute.m
 +		/usr/bin/codesign -f -s - obj/libhakios.callroute.dylib
 +		$DYN -fobjc-arc -dynamiclib -install_name /redwood/lib/libhakios.bars.dylib -framework Foundation \
 +			-o obj/libhakios.bars.dylib src/inject_bars.m
 +		/usr/bin/codesign -f -s - obj/libhakios.bars.dylib
-+		$DYN -fobjc-arc -dynamiclib -install_name /redwood/lib/libhakios.comm.dylib -framework Foundation -framework UIKit -framework CoreImage -framework QuartzCore \
-+			-o obj/libhakios.comm.dylib src/inject_comm.m
++		$DYN -fno-objc-arc -O2 -c src/sb_nilsafe.m -o obj/sb_nilsafe.o
++		$DYN -fobjc-arc -dynamiclib -install_name /redwood/lib/libhakios.comm.dylib -framework Foundation -framework UIKit -framework CoreGraphics -framework CoreImage -framework QuartzCore \
++			-o obj/libhakios.comm.dylib src/inject_comm.m obj/sb_nilsafe.o
 +		/usr/bin/codesign -f -s - obj/libhakios.comm.dylib
 +		$DYN -O2 -dynamiclib -install_name /redwood/lib/libhakios.bd.dylib -o obj/libhakios.bd.dylib src/bd_shim.c
 +		/usr/bin/codesign -f -s - obj/libhakios.bd.dylib
@@ -6334,7 +7766,7 @@ index 6050350..4fea76e 100755
  		$DYN -framework CoreFoundation -framework AudioToolbox -framework AVFoundation -lobjc -o obj/sound_test src/sound_test.c
  		$DYN -framework CoreFoundation -lMobileGestalt -o obj/mg_test src/mg_test.c
  		$DYN -framework CoreFoundation -framework AVFoundation -lobjc -o obj/torch_test src/torch_test.c
-@@ -374,8 +395,7 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+@@ -368,8 +396,7 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
  		$DYN -fobjc-arc -framework Foundation -framework AVFoundation -o obj/camera_avtest src/camera_avtest.m
  		# (the microphone as an application records: allowed to, by an entitlement, if ldid is there)
  		$DYN -framework CoreFoundation -framework AVFoundation -lobjc -o obj/record_test src/record_test.c &&
@@ -6344,7 +7776,7 @@ index 6050350..4fea76e 100755
  		$DYN -o obj/cpu_test src/cpu_test.c
  		# the Galaxy S9's GPU through HakiosMali, without Mesa (src/mali_test.c)
  		$DYN -framework IOKit -o obj/mali_test src/mali_test.c
-@@ -468,6 +488,7 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+@@ -462,6 +489,7 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
  		# (with an entitlement for "battery_test open URL", if ldid is there: src/battery_test.c)
  		$DYN -framework CoreFoundation -framework IOKit -lsqlite3 -o obj/battery_test src/battery_test.c &&
  			{ ${LDID:-ldid} -Ssrc/battery_test.entitlements obj/battery_test 2>/dev/null ||
@@ -6352,7 +7784,7 @@ index 6050350..4fea76e 100755
  			  echo "build.sh: no ldid: battery_test is unsigned, and SpringBoard will not open URLs for it"; }
  		# (the keychain answers only a program that has a keychain access group: signed with one, if ldid is there)
  		$DYN -framework CoreFoundation -framework Security -o obj/keychain_test src/keychain_test.c &&
-@@ -687,15 +708,31 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+@@ -681,10 +709,31 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
  	[ -f obj/mali_test ] && cp obj/mali_test root/bin/      # (likewise)
  	[ -f obj/thermald ] && cp obj/thermald root/bin/
  	[ -f obj/scion-celld ] && cp obj/scion-celld root/bin/
@@ -6361,30 +7793,39 @@ index 6050350..4fea76e 100755
  	[ -f obj/jb_seed ] && cp obj/jb_seed root/bin/
  	[ -f obj/passcoded ] && cp obj/passcoded root/bin/
  	[ -f obj/telephonyd ] && cp obj/telephonyd root/bin/
- 	[ -f obj/volte_call ] && cp obj/volte_call root/bin/
++	[ -f obj/volte_call ] && cp obj/volte_call root/bin/
 +	[ -f obj/scion-devshd ] && cp obj/scion-devshd root/bin/
- 	if [ -f obj/libhakios.callroute.dylib ]; then
- 		mkdir -p root/lib
- 		cp obj/libhakios.callroute.dylib root/lib/
- 	fi
++	if [ -f obj/libhakios.callroute.dylib ]; then
++		mkdir -p root/lib
++		cp obj/libhakios.callroute.dylib root/lib/
++	fi
 +	if [ -f obj/libhakios.comm.dylib ]; then
 +		mkdir -p root/lib
 +		cp obj/libhakios.comm.dylib root/lib/
 +	fi
-+	if [ -f obj/libhakios.bd.dylib ]; then
-+		mkdir -p root/lib
-+		cp obj/libhakios.bd.dylib root/lib/
-+	fi
 +	if [ -f obj/libhakios.bars.dylib ]; then
 +		mkdir -p root/lib
 +		cp obj/libhakios.bars.dylib root/lib/
++	fi
++	if [ -f obj/libhakios.bd.dylib ]; then
++		mkdir -p root/lib
++		cp obj/libhakios.bd.dylib root/lib/
 +	fi
 +	[ -f obj/hakios-webapp ] && cp obj/hakios-webapp root/bin/
 +	[ -f obj/hakios-appinst ] && cp obj/hakios-appinst root/bin/
  	[ -f obj/cputop ] && cp obj/cputop root/bin/
  	[ -f obj/var_sync ] && cp obj/var_sync root/bin/
  	[ -f obj/devname ] && cp obj/devname root/bin/
-@@ -934,6 +971,11 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+@@ -892,7 +941,7 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+ 	cp $DARWIN/var.skel root/etc/var.skel              # the directories init creates in /private/var
+ 	# time zones: the template's links go in a circle until the time zone daemon has run (/usr/share/zoneinfo
+ 	# points back into /var); point them at the data that ships with the system, and use this machine's zone
+-	zone=$(timedatectl show -p Timezone --value 2>/dev/null || readlink /etc/localtime | sed 's#.*/zoneinfo/##' 2>/dev/null || true); zone=${zone:-UTC}
++	zone=UTC
+ 	sed -i.bak -e 's|^l\t/usr/share/zoneinfo\t/private/var/db/timezone/zoneinfo$|l\t/usr/share/zoneinfo.default\t/private/var/db/timezone/zoneinfo|' \
+ 		-e "s|^l\t/var/db/timezone/zoneinfo/[^\t]*\t/private/var/db/timezone/localtime\$|l\t/var/db/timezone/zoneinfo/$zone\t/private/var/db/timezone/localtime|" root/etc/var.skel
+ 	rm -f root/etc/var.skel.bak
+@@ -923,6 +972,11 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
  	# Metal's compiled shader stages (HakiosMetalCA.m: HM_CACHE_DIR): in /var/db so that var_store keeps them (it
  	# leaves tmp out), open to every user like tmp, since the window server may not be root
  	printf 'd\t1777\t0\t0\t/private/var/db/hakios-metal-cache\n' >> root/etc/var.skel
@@ -6396,7 +7837,7 @@ index 6050350..4fea76e 100755
  	# A key of ours for root, when there is one: ssh/authorized_keys, never in the repository (like
  	# fw-*). dropbear from the package manager's prefix reads it and lets us in over the phone's
  	# Wi-Fi, which saves rebuilding an image for every question one wants to ask a running Darwin. It
-@@ -976,6 +1018,7 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
+@@ -965,6 +1019,7 @@ if [ -d $DARWIN/rootfs/usr/lib ]; then
  	[ ! -f root/bin/gnssd ] || cp com.hakios.gnssd.plist root/LaunchDaemons/
  	# CoreTelephony's server, saying "no SIM" (src/telephonyd.m, docs/telephonyd.md)
  	[ ! -f root/bin/telephonyd ] || cp com.hakios.telephonyd.plist root/LaunchDaemons/
@@ -6404,7 +7845,26 @@ index 6050350..4fea76e 100755
  	[ -z "$JB_KEPT_ONLY" ] || : > root/etc/jb.kept-only     # init: no graft on a memory filesystem (src/init.c)
  	VOLUME=""
  	[ -n "$FLASHBOOT" ] && [ -f $DARWIN/rootfs.slt ] && VOLUME="--root-volume $DARWIN/rootfs.slt"
-@@ -1141,13 +1184,15 @@ fi
+@@ -994,6 +1049,18 @@ fi
+ # ... and the Galaxy S9's (drivers/wifi/brcmfmac/hakios.brcmfmac.c, brcmfmac=2 and up): the BCM4361's firmware, NVRAM and CLM,
+ # pulled from the phone's own Android into ../fw-wifi under the names brcmfmac asks for (brcmfmac4361b2-pcie.bin, .txt,
+ # .clm_blob; devices/starlte/WIFI.md says which of the phone's files each is). The vendor's: never in the repository
++for f in ../fw-wifi/mx140.bin ../fw-wifi/mx140_common.hcf ../fw-wifi/mx140_wlan.hcf ../fw-wifi/slsi_reg_database.bin; do
++	[ -f "$f" ] || continue
++	mkdir -p root/fw
++	install -m 0644 "$f" root/fw/
++done
++if [ -f ../fw-wifi/mx140.bin ]; then
++	rm -f root/fw/mac.info
++	if [ -z "$SHARE" ] && [ -f ../fw-wifi/mac.info ]; then install -m 0644 ../fw-wifi/mac.info root/fw/mac.info; fi
++	if [ -z "$SHARE" ] && [ -f ../fw-wifi/network ] && [ ! -f root/fw/network ]; then
++		install -m 0600 ../fw-wifi/network root/fw/network
++	fi
++fi
+ for f in ../fw-wifi/brcmfmac4361*-pcie.*; do
+ 	[ -f "$f" ] || continue
+ 	mkdir -p root/fw
+@@ -1118,13 +1185,15 @@ fi
  # Programs and libraries of more than 4 MB (Turnip, UniXNU's Metal on Vulkan: TURNIP=1, M2V=1) live in the system
  # image, in /usr/local/redwood, with a link in their place here: the small image is loaded with the kernel, in the
  # 64 MB the loader takes for both (with them it grew from 6.6 to 26 MB).
@@ -6421,9 +7881,38 @@ index 6050350..4fea76e 100755
  [ -d big ] && SYSTEM=1          # (the links point into it: it is made again with them)
  # the image: zlib where it saves room (a small file whole in its attribute, as Apple keeps them); fw/
  # as it is, which the kernel's drivers use where it lies in memory (drivers/storage/hakios.image.c)
+@@ -1231,13 +1300,27 @@ if [ -f $DARWIN/system.manifest ] && [ -f $CACHE/dyld_shared_cache_arm64 ] &&
+ 	mkdir -p sysroot/System/Volumes/Darwin
+ 	# which system image this is: on a kept /private/var, init has lsd build its database again when it changes
+ 	# (src/init.c, forget_launchservices_on_new_image: every image is 20F66, so LaunchServices never sees one change)
+-	cat /proc/sys/kernel/random/uuid > sysroot/.scion-system-stamp
++	(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr '[:upper:]' '[:lower:]') > sysroot/.scion-system-stamp
+ 	# the applications Darwin installs on its first boot are system applications here (see select-system.py)
+ 	if [ -d sysroot/private/var/staged_system_apps ]; then
+ 		mv sysroot/private/var/staged_system_apps/* sysroot/Applications/
+ 		rm -rf sysroot/private/var
+ 	fi
+ 	mv sysroot/sbin/launchd sysroot/sbin/launchd.darwin
++	# Disable launchd's 5 s ExtensionWatchdog on Exynos 850 (prevents 91% CPU widget kill/respawn storm and blank widgets)
++	python3 -c '
++import os, shutil
++p = "sysroot/sbin/launchd.darwin"
++d = open(p, "rb").read()
++old = b"<key>ExtensionWatchdog</key>\n\t<true/>"
++new = b"<key>ExtensionWatchdog</key>\n<false/>"
++if old in d:
++    tmp = p + ".tmp"
++    open(tmp, "wb").write(d.replace(old, new, 1))
++    os.chmod(tmp, 0o755)
++    os.replace(tmp, p)
++'
++	/usr/bin/codesign -f -s - --preserve-metadata=entitlements sysroot/sbin/launchd.darwin 2>/dev/null || true
+ 	cp obj/stage0 sysroot/sbin/launchd
+ 	# the applications' frame rate: on a phone CoreAnimation holds every process to 60 frames a second unless its
+ 	# bundle says CADisableMinimumFrameDurationOnPhone, which no application of an iPhone X's system does; the panel
 diff --git a/userland/src/bd_shim.c b/userland/src/bd_shim.c
 new file mode 100644
-index 0000000..d1b09a7
+index 00000000..d1b09a75
 --- /dev/null
 +++ b/userland/src/bd_shim.c
 @@ -0,0 +1,68 @@
@@ -6497,7 +7986,7 @@ index 0000000..d1b09a7
 +}
 diff --git a/userland/src/call_audio_route.h b/userland/src/call_audio_route.h
 new file mode 100644
-index 0000000..b1deeb6
+index 00000000..b1deeb61
 --- /dev/null
 +++ b/userland/src/call_audio_route.h
 @@ -0,0 +1,12 @@
@@ -6515,7 +8004,7 @@ index 0000000..b1deeb6
 +#endif
 diff --git a/userland/src/devshd.c b/userland/src/devshd.c
 new file mode 100644
-index 0000000..b322cdf
+index 00000000..b322cdfe
 --- /dev/null
 +++ b/userland/src/devshd.c
 @@ -0,0 +1,247 @@
@@ -6768,7 +8257,7 @@ index 0000000..b322cdf
 +}
 diff --git a/userland/src/hakios_appinst.entitlements b/userland/src/hakios_appinst.entitlements
 new file mode 100644
-index 0000000..267d284
+index 00000000..267d284c
 --- /dev/null
 +++ b/userland/src/hakios_appinst.entitlements
 @@ -0,0 +1,20 @@
@@ -6794,7 +8283,7 @@ index 0000000..267d284
 +</plist>
 diff --git a/userland/src/hakios_appinst.m b/userland/src/hakios_appinst.m
 new file mode 100644
-index 0000000..48f2450
+index 00000000..48f24501
 --- /dev/null
 +++ b/userland/src/hakios_appinst.m
 @@ -0,0 +1,909 @@
@@ -7709,7 +9198,7 @@ index 0000000..48f2450
 +}
 diff --git a/userland/src/hakios_webapp.m b/userland/src/hakios_webapp.m
 new file mode 100644
-index 0000000..c817397
+index 00000000..c8173974
 --- /dev/null
 +++ b/userland/src/hakios_webapp.m
 @@ -0,0 +1,107 @@
@@ -7821,7 +9310,7 @@ index 0000000..c817397
 +    }
 +}
 diff --git a/userland/src/inject.c b/userland/src/inject.c
-index 41d09c2..4c55610 100644
+index 41d09c27..4c55610c 100644
 --- a/userland/src/inject.c
 +++ b/userland/src/inject.c
 @@ -1740,7 +1740,7 @@ input_thread(__unused void *arg)
@@ -7835,7 +9324,7 @@ index 41d09c2..4c55610 100644
  		client = IOHIDEventSystemClientCreateWithType(NULL, types[i], NULL);
 diff --git a/userland/src/inject_bars.m b/userland/src/inject_bars.m
 new file mode 100644
-index 0000000..df73ac8
+index 00000000..df73ac84
 --- /dev/null
 +++ b/userland/src/inject_bars.m
 @@ -0,0 +1,341 @@
@@ -8182,7 +9671,7 @@ index 0000000..df73ac8
 +}
 diff --git a/userland/src/inject_callroute.m b/userland/src/inject_callroute.m
 new file mode 100644
-index 0000000..384e87e
+index 00000000..384e87e0
 --- /dev/null
 +++ b/userland/src/inject_callroute.m
 @@ -0,0 +1,172 @@
@@ -8360,29 +9849,35 @@ index 0000000..384e87e
 +}
 diff --git a/userland/src/inject_comm.m b/userland/src/inject_comm.m
 new file mode 100644
-index 0000000..17dd447
+index 00000000..cd0ee586
 --- /dev/null
 +++ b/userland/src/inject_comm.m
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,550 @@
 +/*
-+ * libhakios.comm.dylib: Messaging & Telephony UI compatibility hooks ported from iOS 27 (sbwall.m)
-+ * for MobileSMS, MobilePhone, InCallService, imagent, and SpringBoard on iOS 16.5.
++ * libhakios.comm.dylib: Messaging, Telephony UI, Control Center Cellular, Nil-Safe Search,
++ * and SpringBoard Wallpaper compatibility hooks for iOS 16.5 on Exynos 850 (Galaxy A21s).
 + */
 +#import <Foundation/Foundation.h>
++#import <CoreImage/CoreImage.h>
++#import <QuartzCore/QuartzCore.h>
 +#import <UIKit/UIKit.h>
 +#include <dlfcn.h>
 +#include <execinfo.h>
++#include <fcntl.h>
 +#include <objc/message.h>
 +#include <objc/runtime.h>
 +#include <signal.h>
 +#include <stdio.h>
 +#include <string.h>
++#include <sys/sysctl.h>
 +#include <sys/ucontext.h>
 +#include <unistd.h>
 +
 +extern const void *_dyld_get_shared_cache_range(size_t *length);
++extern void sb_keyboard_and_exc_init(void);
 +
 +static uintptr_t g_cache_slide;
++static int g_crash_fd = STDERR_FILENO;
 +
 +static void comm_log(const char *fmt, ...)
 +{
@@ -8435,11 +9930,192 @@ index 0000000..17dd447
 +		line[k++] = '\n';
 +		line[k] = '\0';
 +	}
-+	write(STDERR_FILENO, line, (size_t)k);
++	write(g_crash_fd, line, (size_t)k);
 +	signal(sig, SIG_DFL);
 +	raise(sig);
 +}
 +
++/* ---- SpringBoard Lock Screen & Home Screen Wallpaper Layer (for @2x 720x1600 panel) ---- */
++#define WALL_PNG_VAR     "/private/var/local/sbwallpaper.png"
++#define WALL_PNG_REDWOOD "/redwood/share/sbwallpaper.png"
++#define WALL_WINDOWS     "/private/var/local/sbwallpaper-windows"
++
++static void wall_say(NSString *text)
++{
++	int fd = open("/dev/console", O_WRONLY | O_NOCTTY | O_NONBLOCK);
++	if (fd >= 0) {
++		dprintf(fd, "SBWALL[%d]: %s\n", getpid(), text.UTF8String);
++		close(fd);
++	}
++}
++
++static NSArray<UIWindow *> *all_sb_windows(void)
++{
++	NSMutableArray<UIWindow *> *out = [NSMutableArray array];
++	SEL allSel = sel_registerName("allWindowsIncludingInternalWindows:onlyVisibleWindows:");
++	if ([UIWindow respondsToSelector:allSel]) {
++		NSArray *internal = ((id (*)(Class, SEL, BOOL, BOOL))objc_msgSend)([UIWindow class], allSel, YES, NO);
++		if ([internal isKindOfClass:[NSArray class]]) {
++			for (id w in internal) {
++				if ([w isKindOfClass:[UIWindow class]] && ![out containsObject:w])
++					[out addObject:w];
++			}
++		}
++	}
++	UIApplication *app = [UIApplication sharedApplication];
++	if (app) {
++		for (UIScene *scene in app.connectedScenes) {
++			if ([scene isKindOfClass:[UIWindowScene class]]) {
++				for (UIWindow *w in ((UIWindowScene *)scene).windows) {
++					if (![out containsObject:w])
++						[out addObject:w];
++				}
++			}
++		}
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wdeprecated-declarations"
++		for (UIWindow *w in app.windows) {
++			if (![out containsObject:w])
++				[out addObject:w];
++		}
++#pragma clang diagnostic pop
++	}
++	return out;
++}
++
++static void clear_stale_sms_failure_badge_in_sb(void)
++{
++	Class ctrlCls = objc_getClass("SBApplicationController");
++	if (!ctrlCls) return;
++	SEL shSel = sel_registerName("sharedInstanceIfExists");
++	if (![ctrlCls respondsToSelector:shSel]) shSel = sel_registerName("sharedInstance");
++	if (![ctrlCls respondsToSelector:shSel]) return;
++	id ctrl = ((id (*)(id, SEL))objc_msgSend)(ctrlCls, shSel);
++	if (!ctrl) return;
++	SEL appSel = sel_registerName("applicationWithBundleIdentifier:");
++	if (![ctrl respondsToSelector:appSel]) return;
++	id smsApp = ((id (*)(id, SEL, id))objc_msgSend)(ctrl, appSel, @"com.apple.MobileSMS");
++	if (!smsApp) return;
++	SEL getBadge = sel_registerName("badgeValue");
++	SEL setBadge = sel_registerName("setBadgeValue:");
++	if ([smsApp respondsToSelector:getBadge] && [smsApp respondsToSelector:setBadge]) {
++		id cur = ((id (*)(id, SEL))objc_msgSend)(smsApp, getBadge);
++		if (cur && ([cur isEqual:@"!"] || [[cur description] isEqualToString:@"!"])) {
++			((void (*)(id, SEL, id))objc_msgSend)(smsApp, setBadge, nil);
++			wall_say(@"cleared stale MobileSMS '!' activation badge");
++		}
++	}
++}
++
++static void wall_pass(CGImageRef image, NSArray<NSString *> *words, int pass)
++{
++	NSArray<UIWindow *> *windows = all_sb_windows();
++	static NSMutableSet *named;
++	if (!named) named = [NSMutableSet set];
++	int applied = 0;
++	for (UIWindow *w in windows) {
++		NSString *cls = NSStringFromClass([w class]);
++		if (!cls) continue;
++		if (![named containsObject:cls]) {
++			[named addObject:cls];
++			wall_say([NSString stringWithFormat:@"window %@ level %.0f hidden %d frame %.0fx%.0f",
++			    cls, w.windowLevel, w.hidden, w.bounds.size.width, w.bounds.size.height]);
++		}
++		int want = 0; /* 1 top, 2 bottom */
++		if ([cls rangeOfString:@"Overlay" options:NSCaseInsensitiveSearch].location == NSNotFound &&
++		    [cls rangeOfString:@"Switcher" options:NSCaseInsensitiveSearch].location == NSNotFound &&
++		    [cls rangeOfString:@"Alert" options:NSCaseInsensitiveSearch].location == NSNotFound) {
++			for (NSString *entry in words) {
++				if (!entry.length) continue;
++				NSArray *parts = [entry componentsSeparatedByString:@":"];
++				NSString *word = parts.firstObject;
++				if (word.length && [cls rangeOfString:word options:NSCaseInsensitiveSearch].location != NSNotFound) {
++					want = (parts.count > 1 && [parts[1] isEqualToString:@"bottom"]) ? 2 : 1;
++				}
++			}
++		}
++		if (!want) {
++			for (CALayer *l in [w.layer.sublayers copy]) {
++				if ([l.name isEqualToString:@"sbwall"])
++					[l removeFromSuperlayer];
++			}
++			continue;
++		}
++		CALayer *mine = nil;
++		for (CALayer *l in w.layer.sublayers) {
++			if ([l.name isEqualToString:@"sbwall"])
++				mine = l;
++		}
++		if (!mine) {
++			mine = [CALayer layer];
++			mine.name = @"sbwall";
++			mine.contents = (__bridge id)image;
++			mine.contentsGravity = kCAGravityResizeAspectFill;
++			mine.masksToBounds = YES;
++			mine.zPosition = (want == 2) ? -1000.0 : 0.0;
++			if (want == 2)
++				[w.layer insertSublayer:mine atIndex:0];
++			else
++				[w.layer addSublayer:mine];
++			wall_say([NSString stringWithFormat:@"image on %@ (%.0fx%.0f, %s)",
++			    cls, w.bounds.size.width, w.bounds.size.height, want == 2 ? "bottom" : "top"]);
++		} else if (want == 1 && mine != w.layer.sublayers.lastObject) {
++			[mine removeFromSuperlayer];
++			[w.layer addSublayer:mine];
++		} else if (want == 2 && mine != w.layer.sublayers.firstObject) {
++			[mine removeFromSuperlayer];
++			[w.layer insertSublayer:mine atIndex:0];
++		}
++		mine.frame = w.layer.bounds;
++		applied++;
++	}
++	if (pass < 4)
++		clear_stale_sms_failure_badge_in_sb();
++	if (pass == 0 || (pass % 15 == 0))
++		wall_say([NSString stringWithFormat:@"pass %d: %lu windows, image on %d", pass, (unsigned long)windows.count, applied]);
++}
++
++static void sbwall_start(void)
++{
++	const char *png_path = (access(WALL_PNG_VAR, R_OK) == 0) ? WALL_PNG_VAR :
++	    ((access(WALL_PNG_REDWOOD, R_OK) == 0) ? WALL_PNG_REDWOOD : NULL);
++	if (!png_path)
++		return;
++	NSString *pngStr = [NSString stringWithUTF8String:png_path];
++	NSArray<NSString *> *words = @[ @"Wallpaper:top", @"SBHomeScreenWindow:bottom" ];
++	NSString *list = [NSString stringWithContentsOfFile:@WALL_WINDOWS encoding:NSUTF8StringEncoding error:nil];
++	if (list.length)
++		words = [list componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
++	__block CGImageRef image = NULL;
++	__block int pass = 0;
++	static dispatch_source_t s_wall_timer;
++	s_wall_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
++	dispatch_source_set_timer(s_wall_timer, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), 4 * NSEC_PER_SEC, NSEC_PER_SEC);
++	dispatch_source_set_event_handler(s_wall_timer, ^{
++		@autoreleasepool {
++			if (!image) {
++				UIImage *ui = [UIImage imageWithContentsOfFile:pngStr];
++				image = ui.CGImage ? CGImageRetain(ui.CGImage) : NULL;
++				wall_say([NSString stringWithFormat:@"%@: %s, windows matching %@",
++				    pngStr, image ? "loaded" : "NOT loaded", [words componentsJoinedByString:@","]]);
++				if (!image) {
++					dispatch_source_cancel(s_wall_timer);
++					return;
++				}
++			}
++			@try {
++				wall_pass(image, words, pass);
++			} @catch (NSException *e) {
++				wall_say([NSString stringWithFormat:@"exception %@", e.reason]);
++			}
++			if (++pass > 180)
++				dispatch_source_cancel(s_wall_timer);
++		}
++	});
++	dispatch_resume(s_wall_timer);
++}
++
++/* ---- Missing XPC service suppression in MobileSMS (prevents 100% CPU reconnect storm) ---- */
 +static const void *kNoResumeXPCKey = &kNoResumeXPCKey;
 +static id (*g_orig_xpc_init_mach)(id, SEL, NSString *, NSUInteger);
 +static void (*g_orig_xpc_resume)(id, SEL);
@@ -8457,11 +10133,81 @@ index 0000000..17dd447
 +
 +static void hook_xpc_resume(id self, SEL _cmd)
 +{
-+	if (self && objc_getAssociatedObject(self, kNoResumeXPCKey)) {
++	if (self && objc_getAssociatedObject(self, kNoResumeXPCKey))
 +		return;
-+	}
-+	if (g_orig_xpc_resume) {
++	if (g_orig_xpc_resume)
 +		g_orig_xpc_resume(self, _cmd);
++}
++
++/* ---- Control Center Cellular Data Toggle ---- */
++static BOOL cellular_modem_available(void)
++{
++	char info[256];
++	size_t size = sizeof(info);
++	return sysctlbyname("kern.hakios.cp.info", info, &size, NULL, 0) == 0 &&
++	    size > 1 && strncmp(info, "stage=0 ", sizeof("stage=0 ") - 1) != 0;
++}
++
++static void hook_cellular_capability(Class cls, const char *name)
++{
++	SEL selector = sel_registerName(name);
++	Method method = class_getInstanceMethod(cls, selector);
++	if (!method)
++		return;
++	BOOL (*original)(id, SEL) = (void *)method_getImplementation(method);
++	class_replaceMethod(cls, selector, imp_implementationWithBlock(^BOOL(id self) {
++		return cellular_modem_available() || original(self, selector);
++	}), method_getTypeEncoding(method));
++}
++
++static void install_control_center_cellular_hooks(void)
++{
++	static BOOL installed;
++	Class cls = objc_getClass("CCUIConnectivityCellularDataViewController");
++	if (installed || !cls)
++		return;
++	installed = YES;
++	hook_cellular_capability(object_getClass(cls), "isSupported");
++	hook_cellular_capability(cls, "_isCellularDataCapable");
++	hook_cellular_capability(cls, "_isCellularDataAvailable");
++}
++
++/* ---- MobileSMS Software CIContext Renderer ---- */
++static id (*original_context_init)(id __attribute__((ns_consumed)), SEL, NSDictionary *)
++    __attribute__((ns_returns_retained));
++
++static id __attribute__((ns_returns_retained))
++init_software_context(id __attribute__((ns_consumed)) self, SEL selector, NSDictionary *options)
++{
++	NSMutableDictionary *software = [options mutableCopy] ?: [NSMutableDictionary dictionary];
++	software[kCIContextUseSoftwareRenderer] = @YES;
++	return original_context_init(self, selector, software);
++}
++
++static void install_messages_image_renderer(void)
++{
++	static BOOL s_ci_hooked;
++	if (s_ci_hooked)
++		return;
++	Class context = [CIContext class];
++	if (!context)
++		return;
++	s_ci_hooked = YES;
++	Method initializer = class_getInstanceMethod(context, sel_registerName("initWithOptions:"));
++	if (initializer) {
++		original_context_init = (void *)method_getImplementation(initializer);
++		method_setImplementation(initializer, (IMP)init_software_context);
++	}
++	Class contextClass = object_getClass(context);
++	SEL createWithGL = sel_registerName("contextWithEAGLContext:options:");
++	Method glFactory = contextClass ? class_getInstanceMethod(contextClass, createWithGL) : NULL;
++	if (glFactory) {
++		class_replaceMethod(contextClass, createWithGL, imp_implementationWithBlock(
++		    ^id(__unused id self, __unused id glContext, NSDictionary *options) {
++			NSMutableDictionary *software = [options mutableCopy] ?: [NSMutableDictionary dictionary];
++			software[kCIContextUseSoftwareRenderer] = @YES;
++			return [CIContext contextWithOptions:software];
++		}), method_getTypeEncoding(glFactory));
 +	}
 +}
 +
@@ -8492,26 +10238,55 @@ index 0000000..17dd447
 +	}
 +}
 +
++static void clear_madrid_failure_plist(void)
++{
++	NSString *p = @"/private/var/mobile/Library/Preferences/com.apple.imdbadgeutilities.plist";
++	NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:p];
++	if (d && d[@"lastMadridFailureID"] != nil) {
++		NSMutableDictionary *m = [d mutableCopy];
++		[m removeObjectForKey:@"lastMadridFailureID"];
++		[m writeToFile:p atomically:YES];
++	}
++}
++
 +static void apply_comm_hooks(void)
 +{
 +	const char *pn = getprogname();
 +	if (!pn) return;
++	if (strcmp(pn, "imagent") != 0)
++		sb_keyboard_and_exc_init();
++	if (strcmp(pn, "SpringBoard") == 0)
++		install_control_center_cellular_hooks();
 +
++	/* Pure native SMS/MMS + Voice Telephony (no SEP/FairPlay for iMessage Madrid activation) */
 +	static BOOL s_ft_hooked;
 +	Class ftCls = objc_getClass("FTDeviceSupport");
 +	if (ftCls && !s_ft_hooked) {
 +		s_ft_hooked = YES;
-+		const char *yesSels[] = {
-+			"iMessageSupported", "madridSupported", "madridAvailable", "madridBlocked",
-+			"supportsSMS", "supportsMMS", "supportsCellularData", "supportsWLAN", "supportsWiFi",
-+			"callingSupported", "callingAvailable", "telephoneNumberSupported"
++		struct { const char *sel; BOOL val; } rules[] = {
++			{ "iMessageSupported", NO },
++			{ "madridSupported", NO },
++			{ "madridAvailable", NO },
++			{ "madridBlocked", YES },
++			{ "faceTimeSupported", NO },
++			{ "faceTimeAvailable", NO },
++			{ "faceTimeBlocked", YES },
++			{ "supportsSMS", YES },
++			{ "supportsMMS", YES },
++			{ "supportsCellularData", YES },
++			{ "supportsWLAN", YES },
++			{ "supportsWiFi", YES },
++			{ "callingSupported", YES },
++			{ "callingAvailable", YES },
++			{ "telephoneNumberSupported", YES },
 +		};
-+		for (size_t i = 0; i < sizeof(yesSels) / sizeof(yesSels[0]); i++) {
-+			BOOL val = (strcmp(yesSels[i], "madridBlocked") == 0) ? NO : YES;
-+			Method m = class_getInstanceMethod(ftCls, sel_registerName(yesSels[i]));
++		for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); i++) {
++			BOOL val = rules[i].val;
++			SEL sel = sel_registerName(rules[i].sel);
++			Method m = class_getInstanceMethod(ftCls, sel);
 +			if (m) {
 +				IMP imp = imp_implementationWithBlock(^BOOL(__unused id me) { return val; });
-+				if (!class_addMethod(ftCls, sel_registerName(yesSels[i]), imp, method_getTypeEncoding(m)))
++				if (!class_addMethod(ftCls, sel, imp, method_getTypeEncoding(m)))
 +					method_setImplementation(m, imp);
 +			}
 +		}
@@ -8582,7 +10357,16 @@ index 0000000..17dd447
 +		g_cache_slide = (uintptr_t)base - 0x180000000UL;
 +	}
 +
-+	if (strcmp(pn, "MobileSMS") == 0 || strcmp(pn, "MobilePhone") == 0 || strcmp(pn, "InCallService") == 0) {
++	if (strcmp(pn, "imagent") != 0)
++		sb_keyboard_and_exc_init();
++
++	if (strcmp(pn, "imagent") == 0 || strcmp(pn, "MobileSMS") == 0 || strcmp(pn, "SpringBoard") == 0)
++		clear_madrid_failure_plist();
++
++	if (strcmp(pn, "MobileSMS") == 0 || strcmp(pn, "MobilePhone") == 0 ||
++	    strcmp(pn, "InCallService") == 0 || strcmp(pn, "Spotlight") == 0) {
++		int fd = open("/dev/console", O_WRONLY | O_CLOEXEC);
++		if (fd >= 0) g_crash_fd = fd;
 +		struct sigaction sa;
 +		memset(&sa, 0, sizeof(sa));
 +		sa.sa_sigaction = comm_crash_handler;
@@ -8594,6 +10378,7 @@ index 0000000..17dd447
 +	}
 +
 +	if (strcmp(pn, "MobileSMS") == 0) {
++		install_messages_image_renderer();
 +		Class xpcCls = objc_getClass("NSXPCConnection");
 +		if (xpcCls) {
 +			Method mInit = class_getInstanceMethod(xpcCls, sel_registerName("initWithMachServiceName:options:"));
@@ -8604,6 +10389,9 @@ index 0000000..17dd447
 +				g_orig_xpc_resume = (void (*)(id, SEL))method_setImplementation(mRes, (IMP)hook_xpc_resume);
 +		}
 +	}
++
++	if (strcmp(pn, "SpringBoard") == 0)
++		sbwall_start();
 +
 +	suppress_facetime_alerts(pn);
 +	apply_comm_hooks();
@@ -8616,7 +10404,7 @@ index 0000000..17dd447
 +	comm_log("hakios-comm[%s:%d]: initialized\n", pn, getpid());
 +}
 diff --git a/userland/src/inject_sb.c b/userland/src/inject_sb.c
-index c99027b..365fd1f 100644
+index c99027b5..365fd1f9 100644
 --- a/userland/src/inject_sb.c
 +++ b/userland/src/inject_sb.c
 @@ -40,6 +40,9 @@
@@ -9325,9 +11113,448 @@ index c99027b..365fd1f 100644
  	/*
  	 * Belt-and-suspenders unlock. The user can always swipe up to open the home screen -- that
  	 * works fine when the touch driver is doing its job. But if touch is still probing, has
+diff --git a/userland/src/sb_nilsafe.m b/userland/src/sb_nilsafe.m
+new file mode 100644
+index 00000000..99092a9b
+--- /dev/null
++++ b/userland/src/sb_nilsafe.m
+@@ -0,0 +1,433 @@
++/* Non-ARC nil-safe Foundation/AVPlayerLooper & in-process UIKeyboard guards ported from sbwall.m */
++#import <Foundation/Foundation.h>
++#import <UIKit/UIKit.h>
++#import <QuartzCore/QuartzCore.h>
++#import <objc/runtime.h>
++#import <objc/message.h>
++#include <dlfcn.h>
++#include <execinfo.h>
++#include <fcntl.h>
++#include <mach-o/dyld.h>
++#include <signal.h>
++#include <stdlib.h>
++#include <sys/sysctl.h>
++#include <unistd.h>
++#include <ifaddrs.h>
++#include <net/if.h>
++#include <netinet/in.h>
++#include <IOSurface/IOSurfaceRef.h>
++
++typedef id (*sb_exc_preproc_t)(id exc);
++static sb_exc_preproc_t g_prev_exc_preproc;
++
++static void sb_log_line(const char *path, const char *line)
++{
++	int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
++	if (fd >= 0) {
++		write(fd, line, strlen(line));
++		close(fd);
++	}
++	int cfd = open("/dev/console", O_WRONLY | O_NOCTTY | O_NONBLOCK);
++	if (cfd >= 0) {
++		write(cfd, line, strlen(line));
++		close(cfd);
++	}
++}
++
++static id sb_exc_preprocessor(id exc)
++{
++	if (exc && [exc isKindOfClass:[NSException class]]) {
++		NSException *ne = (NSException *)exc;
++		void *bt[24];
++		int nbt = backtrace(bt, 24);
++		NSMutableString *ms = [NSMutableString stringWithFormat:@"SBEXC[%d %s]: %@: %@\n",
++		    getpid(), getprogname(), ne.name, ne.reason];
++		for (int i = 0; i < nbt; i++) {
++			Dl_info info;
++			if (dladdr(bt[i], &info) && info.dli_fname) {
++				const char *bn = strrchr(info.dli_fname, '/');
++				bn = bn ? bn + 1 : info.dli_fname;
++				uintptr_t off = (uintptr_t)bt[i] - (uintptr_t)info.dli_fbase;
++				[ms appendFormat:@"  #%02d %s + 0x%lx (%s)\n", i, bn, (unsigned long)off,
++				    info.dli_sname ? info.dli_sname : "?"];
++			} else {
++				[ms appendFormat:@"  #%02d %p\n", i, bt[i]];
++			}
++		}
++		sb_log_line("/private/var/local/exc.log", ms.UTF8String);
++	}
++	return g_prev_exc_preproc ? g_prev_exc_preproc(exc) : exc;
++}
++
++static BOOL sb_ret_no(id self, SEL _cmd)
++{
++	(void)self;
++	(void)_cmd;
++	return NO;
++}
++
++static BOOL sb_ret_yes(id self, SEL _cmd)
++{
++	(void)self;
++	(void)_cmd;
++	return YES;
++}
++
++static int sb_hook_class_bool(Class cls, const char *sel_name, IMP imp)
++{
++	if (!cls)
++		return 0;
++	Class meta = object_getClass((id)cls);
++	if (!meta)
++		return 0;
++	SEL sel = sel_registerName(sel_name);
++	Method m = class_getInstanceMethod(meta, sel);
++	if (!m)
++		return 0;
++	if (!class_addMethod(meta, sel, imp, method_getTypeEncoding(m)))
++		method_setImplementation(m, imp);
++	return 1;
++}
++
++/* Nil-safe Objective-C collection initializers & mutators:
++ * On slimmed roots where stripped asset bundles (CoreEmoji, SpotlightResources, HeadphoneConfigs) return nil,
++ * Objective-C @[ obj ] and @{ k: v } literals otherwise throw NSInvalidArgumentException in UIKeyboard and
++ * SpringBoard App Library Search. Fast-path has zero allocations when all elements are non-nil. */
++static id (*g_orig_arr_init)(id, SEL, const id *, NSUInteger);
++static id (*g_orig_dict_init)(id, SEL, const id *, const id *, NSUInteger);
++static void (*g_orig_arrm_insert)(id, SEL, id, NSUInteger);
++static void (*g_orig_arrm_add)(id, SEL, id);
++static void (*g_orig_dictm_set)(id, SEL, id, id);
++static NSRange (*g_orig_str_range)(id, SEL, NSString *, NSStringCompareOptions, NSRange, NSLocale *);
++static NSRange (*g_orig_tagstr_range)(id, SEL, NSString *, NSStringCompareOptions, NSRange, NSLocale *);
++static volatile int g_nil_logged_count;
++
++static void sb_log_nil_once(const char *where, NSUInteger idx, NSUInteger count)
++{
++	if (__sync_fetch_and_add(&g_nil_logged_count, 1) >= 16)
++		return;
++	void *bt[8];
++	int nbt = backtrace(bt, 8);
++	char caller[128] = "?";
++	if (nbt > 2) {
++		Dl_info info;
++		if (dladdr(bt[2], &info) && info.dli_fname) {
++			const char *bn = strrchr(info.dli_fname, '/');
++			bn = bn ? bn + 1 : info.dli_fname;
++			snprintf(caller, sizeof(caller), "%s+0x%lx(%s)", bn,
++			    (unsigned long)((uintptr_t)bt[2] - (uintptr_t)info.dli_fbase),
++			    info.dli_sname ? info.dli_sname : "?");
++		}
++	}
++	char line[256];
++	snprintf(line, sizeof(line), "SBNIL[%d %s]: compacted nil at %lu/%lu in %s from %s\n",
++	    getpid(), getprogname(), (unsigned long)idx, (unsigned long)count, where, caller);
++	sb_log_line("/private/var/local/exc.log", line);
++}
++
++static id sb_safe_arr_init(id self, SEL _cmd, const id __unsafe_unretained *objects, NSUInteger count)
++{
++	if (count == 0 || !objects)
++		return g_orig_arr_init(self, _cmd, objects, 0);
++	NSUInteger first_nil = NSNotFound;
++	for (NSUInteger i = 0; i < count; i++) {
++		if (!objects[i]) {
++			first_nil = i;
++			break;
++		}
++	}
++	if (first_nil == NSNotFound)
++		return g_orig_arr_init(self, _cmd, objects, count);
++
++	sb_log_nil_once("__NSPlaceholderArray", first_nil, count);
++	id __unsafe_unretained stack_buf[64];
++	id __unsafe_unretained *clean = (count <= 64) ? stack_buf :
++	    (id __unsafe_unretained *)calloc(count, sizeof(id));
++	if (!clean)
++		return g_orig_arr_init(self, _cmd, NULL, 0);
++	NSUInteger out_n = 0;
++	for (NSUInteger i = 0; i < count; i++) {
++		if (objects[i])
++			clean[out_n++] = objects[i];
++	}
++	id res = g_orig_arr_init(self, _cmd, clean, out_n);
++	if (clean != stack_buf)
++		free(clean);
++	return res;
++}
++
++static id sb_safe_dict_init(id self, SEL _cmd, const id __unsafe_unretained *objects,
++    const id __unsafe_unretained *keys, NSUInteger count)
++{
++	if (count == 0 || !objects || !keys)
++		return g_orig_dict_init(self, _cmd, objects, keys, 0);
++	NSUInteger first_nil = NSNotFound;
++	for (NSUInteger i = 0; i < count; i++) {
++		if (!objects[i] || !keys[i]) {
++			first_nil = i;
++			break;
++		}
++	}
++	if (first_nil == NSNotFound)
++		return g_orig_dict_init(self, _cmd, objects, keys, count);
++
++	sb_log_nil_once("__NSPlaceholderDictionary", first_nil, count);
++	id __unsafe_unretained stack_o[64], stack_k[64];
++	id __unsafe_unretained *co = (count <= 64) ? stack_o :
++	    (id __unsafe_unretained *)calloc(count, sizeof(id));
++	id __unsafe_unretained *ck = (count <= 64) ? stack_k :
++	    (id __unsafe_unretained *)calloc(count, sizeof(id));
++	if (!co || !ck) {
++		if (co && co != stack_o) free(co);
++		if (ck && ck != stack_k) free(ck);
++		return g_orig_dict_init(self, _cmd, NULL, NULL, 0);
++	}
++	NSUInteger out_n = 0;
++	for (NSUInteger i = 0; i < count; i++) {
++		if (objects[i] && keys[i]) {
++			co[out_n] = objects[i];
++			ck[out_n] = keys[i];
++			out_n++;
++		}
++	}
++	id res = g_orig_dict_init(self, _cmd, co, ck, out_n);
++	if (co != stack_o) free(co);
++	if (ck != stack_k) free(ck);
++	return res;
++}
++
++static void sb_safe_arrm_insert(id self, SEL _cmd, id obj, NSUInteger idx)
++{
++	if (!obj) {
++		sb_log_nil_once("__NSArrayM insertObject:atIndex:", idx, 1);
++		return;
++	}
++	g_orig_arrm_insert(self, _cmd, obj, idx);
++}
++
++static void sb_safe_arrm_add(id self, SEL _cmd, id obj)
++{
++	if (!obj) {
++		sb_log_nil_once("__NSArrayM addObject:", 0, 1);
++		return;
++	}
++	g_orig_arrm_add(self, _cmd, obj);
++}
++
++static void sb_safe_dictm_set(id self, SEL _cmd, id obj, id key)
++{
++	if (!obj || !key) {
++		sb_log_nil_once("__NSDictionaryM setObject:forKey:", 0, 1);
++		return;
++	}
++	g_orig_dictm_set(self, _cmd, obj, key);
++}
++
++static NSRange sb_safe_str_range(id self, SEL _cmd, NSString *sub, NSStringCompareOptions mask, NSRange range, NSLocale *locale)
++{
++	if (!sub) {
++		sb_log_nil_once("__NSCFString rangeOfString:options:range:locale:", 0, 1);
++		return NSMakeRange(NSNotFound, 0);
++	}
++	return g_orig_str_range ? g_orig_str_range(self, _cmd, sub, mask, range, locale) : NSMakeRange(NSNotFound, 0);
++}
++
++static NSRange sb_safe_tagstr_range(id self, SEL _cmd, NSString *sub, NSStringCompareOptions mask, NSRange range, NSLocale *locale)
++{
++	if (!sub) {
++		sb_log_nil_once("NSTaggedPointerString rangeOfString:options:range:locale:", 0, 1);
++		return NSMakeRange(NSNotFound, 0);
++	}
++	return g_orig_tagstr_range ? g_orig_tagstr_range(self, _cmd, sub, mask, range, locale) : NSMakeRange(NSNotFound, 0);
++}
++
++static void sb_sig_logger(int sig, siginfo_t *si, void *uctx)
++{
++	(void)si;
++	(void)uctx;
++	void *bt[24];
++	int nbt = backtrace(bt, 24);
++	char buf[2048];
++	int len = snprintf(buf, sizeof(buf), "SBSIG[%d %s]: signal %d\n", getpid(), getprogname(), sig);
++	for (int i = 0; i < nbt && len < (int)sizeof(buf) - 128; i++) {
++		Dl_info info;
++		if (dladdr(bt[i], &info) && info.dli_fname) {
++			const char *bn = strrchr(info.dli_fname, '/');
++			bn = bn ? bn + 1 : info.dli_fname;
++			len += snprintf(buf + len, sizeof(buf) - (size_t)len, "  #%02d %s + 0x%lx (%s)\n",
++			    i, bn, (unsigned long)((uintptr_t)bt[i] - (uintptr_t)info.dli_fbase),
++			    info.dli_sname ? info.dli_sname : "?");
++		} else {
++			len += snprintf(buf + len, sizeof(buf) - (size_t)len, "  #%02d %p\n", i, bt[i]);
++		}
++	}
++	sb_log_line("/private/var/tmp/crash.log", buf);
++	signal(sig, SIG_DFL);
++	raise(sig);
++}
++
++static BOOL g_av_looper_hooked;
++
++/* Note: CMTimeRange is 48 bytes (two 24-byte CMTime structs), passed in registers/indirectly on arm64.
++ * Use a struct of exact 48-byte layout so ABI matches CMTimeRange without linking CoreMedia. */
++typedef struct {
++	int64_t value;
++	int32_t timescale;
++	uint32_t flags;
++	int64_t epoch;
++} sb_cmtime_t;
++
++typedef struct {
++	sb_cmtime_t start;
++	sb_cmtime_t duration;
++} sb_cmtimerange_t;
++
++static id (*g_orig_av_looper_init_ord)(id, SEL, id, id, sb_cmtimerange_t, NSInteger);
++static id (*g_orig_av_looper_init_rng)(id, SEL, id, id, sb_cmtimerange_t);
++
++static id sb_safe_av_looper_init_ord(id self, SEL _cmd, id player, id item, sb_cmtimerange_t range, NSInteger ordering)
++{
++	if (!player || !item) {
++		sb_log_nil_once("AVPlayerLooper initWithPlayer:templateItem:timeRange:existingItemsOrdering:", 0, 1);
++		return nil;
++	}
++	return g_orig_av_looper_init_ord ? g_orig_av_looper_init_ord(self, _cmd, player, item, range, ordering) : nil;
++}
++
++static id sb_safe_av_looper_init_rng(id self, SEL _cmd, id player, id item, sb_cmtimerange_t range)
++{
++	if (!player || !item) {
++		sb_log_nil_once("AVPlayerLooper initWithPlayer:templateItem:timeRange:", 0, 1);
++		return nil;
++	}
++	return g_orig_av_looper_init_rng ? g_orig_av_looper_init_rng(self, _cmd, player, item, range) : nil;
++}
++
++static void sb_hook_av_looper_if_loaded(void)
++{
++	if (g_av_looper_hooked)
++		return;
++	Class cls = objc_getClass("AVPlayerLooper");
++	if (!cls)
++		return;
++	g_av_looper_hooked = YES;
++	Method m4 = class_getInstanceMethod(cls, sel_registerName("initWithPlayer:templateItem:timeRange:existingItemsOrdering:"));
++	if (m4)
++		g_orig_av_looper_init_ord = (id (*)(id, SEL, id, id, sb_cmtimerange_t, NSInteger))method_setImplementation(m4, (IMP)sb_safe_av_looper_init_ord);
++	Method m3 = class_getInstanceMethod(cls, sel_registerName("initWithPlayer:templateItem:timeRange:"));
++	if (m3)
++		g_orig_av_looper_init_rng = (id (*)(id, SEL, id, id, sb_cmtimerange_t))method_setImplementation(m3, (IMP)sb_safe_av_looper_init_rng);
++}
++
++static void sb_on_image_added(const struct mach_header *mh, intptr_t slide)
++{
++	(void)mh;
++	(void)slide;
++	if (!g_av_looper_hooked)
++		sb_hook_av_looper_if_loaded();
++}
++
++static void sb_install_nil_and_crash_guards(void)
++{
++	Class cfs = objc_getClass("__NSCFString");
++	Method msr = cfs ? class_getInstanceMethod(cfs, @selector(rangeOfString:options:range:locale:)) : NULL;
++	if (msr && !g_orig_str_range)
++		g_orig_str_range = (NSRange (*)(id, SEL, NSString *, NSStringCompareOptions, NSRange, NSLocale *))method_setImplementation(msr, (IMP)sb_safe_str_range);
++
++	Class tps = objc_getClass("NSTaggedPointerString");
++	Method mtsr = tps ? class_getInstanceMethod(tps, @selector(rangeOfString:options:range:locale:)) : NULL;
++	if (mtsr && mtsr != msr && !g_orig_tagstr_range)
++		g_orig_tagstr_range = (NSRange (*)(id, SEL, NSString *, NSStringCompareOptions, NSRange, NSLocale *))method_setImplementation(mtsr, (IMP)sb_safe_tagstr_range);
++
++	Class pa = objc_getClass("__NSPlaceholderArray");
++	Method ma = pa ? class_getInstanceMethod(pa, @selector(initWithObjects:count:)) : NULL;
++	if (ma && !g_orig_arr_init)
++		g_orig_arr_init = (id (*)(id, SEL, const id *, NSUInteger))method_setImplementation(ma, (IMP)sb_safe_arr_init);
++
++	Class pd = objc_getClass("__NSPlaceholderDictionary");
++	Method md = pd ? class_getInstanceMethod(pd, @selector(initWithObjects:forKeys:count:)) : NULL;
++	if (md && !g_orig_dict_init)
++		g_orig_dict_init = (id (*)(id, SEL, const id *, const id *, NSUInteger))method_setImplementation(md, (IMP)sb_safe_dict_init);
++
++	Class am = objc_getClass("__NSArrayM");
++	Method mam1 = am ? class_getInstanceMethod(am, @selector(insertObject:atIndex:)) : NULL;
++	if (mam1 && !g_orig_arrm_insert)
++		g_orig_arrm_insert = (void (*)(id, SEL, id, NSUInteger))method_setImplementation(mam1, (IMP)sb_safe_arrm_insert);
++	Method mam2 = am ? class_getInstanceMethod(am, @selector(addObject:)) : NULL;
++	if (mam2 && !g_orig_arrm_add)
++		g_orig_arrm_add = (void (*)(id, SEL, id))method_setImplementation(mam2, (IMP)sb_safe_arrm_add);
++
++	Class dm = objc_getClass("__NSDictionaryM");
++	Method mdm = dm ? class_getInstanceMethod(dm, @selector(setObject:forKey:)) : NULL;
++	if (mdm && !g_orig_dictm_set)
++		g_orig_dictm_set = (void (*)(id, SEL, id, id))method_setImplementation(mdm, (IMP)sb_safe_dictm_set);
++
++	sb_hook_av_looper_if_loaded();
++	_dyld_register_func_for_add_image(sb_on_image_added);
++	[[NSNotificationCenter defaultCenter] addObserverForName:NSBundleDidLoadNotification
++	                                                  object:nil
++	                                                   queue:nil
++	                                              usingBlock:^(NSNotification *note) {
++		(void)note;
++		sb_hook_av_looper_if_loaded();
++	}];
++
++	struct sigaction sa;
++	memset(&sa, 0, sizeof(sa));
++	const char *spn = getprogname();
++	if (!spn || (strcmp(spn, "sing-box") != 0 && strcmp(spn, "Extension") != 0)) {
++		sa.sa_sigaction = sb_sig_logger;
++		sa.sa_flags = SA_SIGINFO | SA_RESETHAND | SA_ONSTACK;
++		sigaction(SIGTRAP, &sa, NULL);
++		sigaction(SIGABRT, &sa, NULL);
++	}
++}
++
++void sb_keyboard_and_exc_init(void)
++{
++	static BOOL s_inited;
++	if (!s_inited) {
++		s_inited = YES;
++	typedef sb_exc_preproc_t (*set_pre_fn)(sb_exc_preproc_t);
++	set_pre_fn set_pre = (set_pre_fn)dlsym(RTLD_DEFAULT, "objc_setExceptionPreprocessor");
++	if (set_pre)
++		g_prev_exc_preproc = set_pre(sb_exc_preprocessor);
++		sb_install_nil_and_crash_guards();
++	}
++
++	const char *prog = getprogname();
++	if (!prog || strcmp(prog, "InputUI") == 0)
++		return;
++
++	static BOOL s_kb_hooked;
++	Class kbCls = objc_getClass("UIKeyboard");
++	if (!kbCls || s_kb_hooked)
++		return;
++	s_kb_hooked = YES;
++
++	int hooked = 0;
++	if (access("/private/var/local/remote-kb", F_OK) != 0) {
++		hooked += sb_hook_class_bool(kbCls, "usesInputSystemUI", (IMP)sb_ret_no);
++		hooked += sb_hook_class_bool(kbCls, "usesInputSystemUIForAutoFillOnly", (IMP)sb_ret_no);
++		hooked += sb_hook_class_bool(kbCls, "usesInputSystemUIForAutoFillOnlyIgnoringKeyboardProcess", (IMP)sb_ret_no);
++		hooked += sb_hook_class_bool(kbCls, "usesInputSystemUIForAutoFillOnlyWithRTI", (IMP)sb_ret_no);
++		hooked += sb_hook_class_bool(kbCls, "usesLocalKeyboard", (IMP)sb_ret_yes);
++		Class kbImpl = objc_getClass("UIKeyboardImpl");
++		if (kbImpl)
++			hooked += sb_hook_class_bool(kbImpl, "usesInputSystemUI", (IMP)sb_ret_no);
++
++		/* Keep keyboard in-process (including SpringBoard Home/App Library Search) unless arbiter-kb is requested,
++		 * avoiding cross-process _UIKeyboardArbiter / InputUI deadlocks when usesInputSystemUI=NO. */
++		if (access("/private/var/local/arbiter-kb", F_OK) != 0) {
++			Class rkCls = objc_getClass("_UIRemoteKeyboards");
++			if (rkCls)
++				hooked += sb_hook_class_bool(rkCls, "enabled", (IMP)sb_ret_no);
++		}
++	}
++	int cfd = open("/dev/console", O_WRONLY | O_NOCTTY | O_NONBLOCK);
++	if (cfd >= 0) {
++		dprintf(cfd, "SBKB[%d %s]: in-process UIKeyboard hooks=%d exc_pre=%d\n",
++		    getpid(), prog, hooked, 1);
++		close(cfd);
++	}
++}
 diff --git a/userland/src/store_catalog.m b/userland/src/store_catalog.m
 new file mode 100644
-index 0000000..2941969
+index 00000000..29419693
 --- /dev/null
 +++ b/userland/src/store_catalog.m
 @@ -0,0 +1,501 @@
@@ -9834,7 +12061,7 @@ index 0000000..2941969
 +}
 diff --git a/userland/src/store_install.m b/userland/src/store_install.m
 new file mode 100644
-index 0000000..8164fb2
+index 00000000..8164fb20
 --- /dev/null
 +++ b/userland/src/store_install.m
 @@ -0,0 +1,505 @@
@@ -10345,7 +12572,7 @@ index 0000000..8164fb2
 +}
 diff --git a/userland/src/telephonyd.entitlements b/userland/src/telephonyd.entitlements
 new file mode 100644
-index 0000000..e2916e6
+index 00000000..e2916e6d
 --- /dev/null
 +++ b/userland/src/telephonyd.entitlements
 @@ -0,0 +1,33 @@
@@ -10383,10 +12610,34 @@ index 0000000..e2916e6
 +</dict>
 +</plist>
 diff --git a/userland/src/telephonyd.m b/userland/src/telephonyd.m
-index cef7cfc..c7a8116 100755
+index aa064d96..b961f1cc 100755
 --- a/userland/src/telephonyd.m
 +++ b/userland/src/telephonyd.m
-@@ -315,10 +315,9 @@ have_subscription(const struct modem *m)
+@@ -43,13 +43,14 @@ typedef xpc_object_t xpc_connection_t;
+ typedef const struct _xpc_type_s *xpc_type_t;
+ typedef void (^xpc_handler_t)(xpc_object_t);
+ typedef bool (^xpc_dictionary_applier_t)(const char *, xpc_object_t);
+-extern const struct _xpc_type_s _xpc_type_connection, _xpc_type_dictionary, _xpc_type_error, _xpc_type_int64, _xpc_type_uint64, _xpc_type_string;
++extern const struct _xpc_type_s _xpc_type_connection, _xpc_type_dictionary, _xpc_type_error, _xpc_type_int64, _xpc_type_uint64, _xpc_type_string, _xpc_type_bool;
+ #define XPC_TYPE_CONNECTION (&_xpc_type_connection)
+ #define XPC_TYPE_DICTIONARY (&_xpc_type_dictionary)
+ #define XPC_TYPE_ERROR (&_xpc_type_error)
+ #define XPC_TYPE_INT64 (&_xpc_type_int64)
+ #define XPC_TYPE_UINT64 (&_xpc_type_uint64)
+ #define XPC_TYPE_STRING (&_xpc_type_string)
++#define XPC_TYPE_BOOL (&_xpc_type_bool)
+ void xpc_connection_set_event_handler(xpc_connection_t, xpc_handler_t);
+ void xpc_connection_resume(xpc_connection_t);
+ void xpc_connection_send_message(xpc_connection_t, xpc_object_t);
+@@ -63,6 +64,7 @@ void xpc_dictionary_set_value(xpc_object_t, const char *, xpc_object_t);
+ xpc_object_t xpc_dictionary_get_value(xpc_object_t, const char *);
+ const void *xpc_dictionary_get_data(xpc_object_t, const char *, size_t *);
+ int64_t xpc_dictionary_get_int64(xpc_object_t, const char *);
++uint64_t xpc_dictionary_get_uint64(xpc_object_t, const char *);
+ bool xpc_dictionary_get_bool(xpc_object_t, const char *);
+ const char *xpc_dictionary_get_string(xpc_object_t, const char *);
+ bool xpc_dictionary_apply(xpc_object_t, xpc_dictionary_applier_t);
+@@ -315,10 +317,9 @@ have_subscription(const struct modem *m)
  static NSUUID *
  slot_uuid(int slot)
  {
@@ -10400,7 +12651,7 @@ index cef7cfc..c7a8116 100755
  }
  
  static id
-@@ -332,15 +331,18 @@ subscription_context(const struct modem *m)
+@@ -332,15 +333,18 @@ subscription_context(const struct modem *m)
  	NSString *label = m->operator_name[0] ? @(m->operator_name) : @"SIM";
  	NSString *labelID = [uuid UUIDString];
  	id context = ((id (*)(id, SEL, id, NSInteger))objc_msgSend)([cls alloc], init, uuid, (NSInteger)m->slot);
@@ -10428,16 +12679,7 @@ index cef7cfc..c7a8116 100755
  	return context;
  }
  
-@@ -571,7 +573,7 @@ build_sms_submit_tpdus(NSString *dest, NSString *text)
- 		return parts;
- 	}
- 
--	/* UCS-2 (UTF-16BE, DCS = 0x08) for Turkish/international characters and emoji. */
-+	/* UCS-2 (UTF-16BE, DCS = 0x08) for non-GSM7 Unicode characters and emoji. */
- 	NSData *u16 = [text dataUsingEncoding:NSUTF16BigEndianStringEncoding];
- 	if (!u16 || u16.length == 0) return nil;
- 	const uint8_t *ub = u16.bytes;
-@@ -879,7 +881,7 @@ static int64_t g_next_out_sms_id = 1;
+@@ -879,7 +883,7 @@ static int64_t g_next_out_sms_id = 1;
  static int64_t g_next_in_sms_id = 100000;
  static int64_t g_last_sms_sub_instance = 2;
  
@@ -10446,7 +12688,7 @@ index cef7cfc..c7a8116 100755
  enum {
  	CT_NOTIF_SMS_RECEIVED      = 14, /* kCTSMSMessageReceivedNotification */
  	CT_NOTIF_SMS_SENT          = 15, /* kCTSMSMessageSentNotification */
-@@ -889,12 +891,108 @@ enum {
+@@ -889,12 +893,108 @@ enum {
  	CT_NOTIF_MSG_SEND_ERROR    = 22, /* kCTMessageSendErrorNotification */
  };
  
@@ -10555,7 +12797,7 @@ index cef7cfc..c7a8116 100755
  		NSMutableSet<NSNumber *> *wanted = g_xpc_peers[peerKey];
  		for (NSNumber *evNum in eventIds) {
  			if (![wanted containsObject:evNum]) continue;
-@@ -921,9 +1019,9 @@ post_ct_notifications_on_ctqueue(NSArray<NSNumber *> *eventIds, int64_t msgId, i
+@@ -921,9 +1021,9 @@ post_ct_notifications_on_ctqueue(NSArray<NSNumber *> *eventIds, int64_t msgId, i
  	}
  
  	/* iOS 27 SMS.imservice (imagent) uses CoreTelephonyClientSMSDelegate over com.apple.commcenter.coretelephony.xpc! */
@@ -10568,19 +12810,121 @@ index cef7cfc..c7a8116 100755
  	if (is_recv || is_sent || is_err) {
  		struct modem mm;
  		modem_read(&mm);
-@@ -1168,9 +1266,9 @@ static void volte_audio_session_set_active(BOOL active);
+@@ -1080,10 +1180,20 @@ set_kernel_audio_route(enum hakios_call_route route)
+ 	return true;
+ }
+ 
++static bool g_csfb_rat_switched;
++static unsigned g_csfb_rat_slot;
++static time_t g_ims_pdn_rejected_until;
++
+ static void
+ clear_call(void)
+ {
+ 	modem_sound_setup(g_call.slot, false, false);
++	if (g_csfb_rat_switched) {
++		uint8_t lte_auto = 0x0b; /* LTE + WCDMA + GSM */
++		(void)modem_tx(g_csfb_rat_slot, 0x08, 0x0A, 0x03, &lte_auto, 1);
++		say("callkit: restored RAT mode 0x0b on slot %u after CSFB call", g_csfb_rat_slot);
++		g_csfb_rat_switched = false;
++	}
+ 	[g_call.answer_action fail];
+ 	g_call = (struct active_call_state){ .modem_call_id = -1 };
+ }
+@@ -1168,9 +1278,90 @@ static void volte_audio_session_set_active(BOOL active);
  		return;
  	}
  
 -	/* On LTE/PS-registered, place voice call via VoLTE/IMS helper (/redwood/bin/volte_call or /usr/local/bin/volte_call) */
-+	/* On LTE/PS-registered, place voice call via VoLTE/IMS helper with automatic CSFB fallback */
++	/* On SMS-only LTE (reg_ps==7/8) or after carrier IMS PDN rejection, switch RAT directly to 3G/2G CSFB
++	 * without wasting 9s on rejected IMS PDN attempts. */
  	const char *volte_bin = access("/redwood/bin/volte_call", X_OK) == 0 ? "/redwood/bin/volte_call" : "/usr/local/bin/volte_call";
 -	if ((m.radio == 33 || m.reg_ps == 2 || m.reg_ps == 7) && access(volte_bin, X_OK) == 0) {
-+	if (((m.radio == 33 && m.reg_ps != 8) || m.reg_ps == 2 || m.reg_ps == 6 || m.reg_ps == 7) && access(volte_bin, X_OK) == 0) {
++	bool ims_viable = (m.radio == 33 || m.reg_ps == 2 || m.reg_ps == 6) &&
++	    m.reg_ps != 7 && m.reg_ps != 8 &&
++	    time(NULL) >= g_ims_pdn_rejected_until &&
++	    access(volte_bin, X_OK) == 0;
++	if (!ims_viable && m.radio == 33 && m.reg_cs != 2 && m.reg_cs != 6) {
++		NSUUID *callUUID = action.callUUID;
++		NSString *dialCopy = [clean copy];
++		unsigned slot = (unsigned)m.slot;
++		uint8_t cs_mode = 0x01; /* GSM + WCDMA */
++		if (modem_tx(slot, 0x08, 0x0A, 0x03, &cs_mode, 1) <= 0) {
++			say("callkit: direct CSFB RAT switch enqueue failed on slot %u", slot);
++			[action fail];
++			return;
++		}
++		g_csfb_rat_switched = true;
++		g_csfb_rat_slot = slot;
++		g_call = (struct active_call_state){
++			.uuid = callUUID,
++			.slot = slot,
++			.outgoing = true,
++			.modem_call_id = -1,
++			.audio_route = HAKIOS_CALL_RECEIVER,
++		};
++		[action fulfill];
++		set_kernel_audio_route(g_call.audio_route);
++		say("callkit: SMS-only/non-IMS LTE (cs=%d ps=%d); immediate CSFB RAT 0x01 requested on slot %u",
++		    m.reg_cs, m.reg_ps, slot);
++		dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++			bool aborted = false;
++			for (int tries = 0; tries < 100; tries++) {
++				usleep(150000);
++				__block bool still_active = false;
++				dispatch_sync(g_modem_queue, ^{
++					still_active = [g_call.uuid isEqual:callUUID] && g_call.end_action == nil;
++				});
++				if (!still_active) {
++					aborted = true;
++					break;
++				}
++				struct modem cm;
++				modem_read(&cm);
++				if ((cm.radio != 33 && cm.radio != 0 && (cm.reg_cs == 2 || cm.reg_cs == 6)) ||
++				    cm.reg_cs == 2 || cm.reg_cs == 6) {
++					say("callkit: direct CSFB RAT ready after %d ms (tech=%d cs=%d ps=%d)",
++					    (tries + 1) * 150, cm.radio, cm.reg_cs, cm.reg_ps);
++					usleep(350000);
++					break;
++				}
++			}
++			if (aborted)
++				return;
++			dispatch_async(g_modem_queue, ^{
++				if (![g_call.uuid isEqual:callUUID] || g_call.end_action != nil)
++					return;
++				const char *fb_num = dialCopy.UTF8String ?: "";
++				size_t fb_len = strlen(fb_num);
++				if (fb_len > 0 && fb_len <= 82) {
++					uint8_t fb_payload[92];
++					memset(fb_payload, 0, sizeof(fb_payload));
++					fb_payload[0] = 0x00;
++					fb_payload[1] = 0x01;
++					fb_payload[2] = 0x00;
++					fb_payload[3] = (uint8_t)fb_len;
++					fb_payload[4] = (fb_num[0] == '+') ? 0x11 : 0x21;
++					memcpy(fb_payload + 5, fb_num, fb_len);
++					int fb_req = modem_tx(g_call.slot, 0x02, 0x01, 0x01, fb_payload, sizeof(fb_payload));
++					if (fb_req > 0) {
++						g_call.dial_req_id = (unsigned)fb_req;
++						modem_sound_setup(g_call.slot, true, g_call.audio_route == HAKIOS_CALL_SPEAKER);
++						set_kernel_audio_route(g_call.audio_route);
++						say("callkit: direct CSFB voice dial sent on slot %u (req=%d)", g_call.slot, fb_req);
++						return;
++					}
++				}
++				set_kernel_audio_route(HAKIOS_CALL_SPEAKER);
++				report_call_ended(CXCallEndedReasonFailed);
++			});
++		});
++		return;
++	}
++	if (ims_viable) {
  		int pfd[2];
  		if (pipe(pfd) != 0) {
  			[action fail];
-@@ -1195,6 +1293,7 @@ static void volte_audio_session_set_active(BOOL active);
+@@ -1195,6 +1386,7 @@ static void volte_audio_session_set_active(BOOL active);
  			return;
  		}
  		NSUUID *callUUID = action.callUUID;
@@ -10588,7 +12932,7 @@ index cef7cfc..c7a8116 100755
  		g_call = (struct active_call_state){
  			.uuid = callUUID,
  			.slot = (unsigned)m.slot,
-@@ -1204,7 +1303,6 @@ static void volte_audio_session_set_active(BOOL active);
+@@ -1204,7 +1396,6 @@ static void volte_audio_session_set_active(BOOL active);
  			.audio_route = HAKIOS_CALL_RECEIVER,
  		};
  		[action fulfill];
@@ -10596,7 +12940,7 @@ index cef7cfc..c7a8116 100755
  		set_kernel_audio_route(g_call.audio_route);
  		say("callkit: VoLTE call started pid=%d len=%zu uuid=%s", (int)vpid, nlen, callUUID.UUIDString.UTF8String);
  
-@@ -1217,14 +1315,14 @@ static void volte_audio_session_set_active(BOOL active);
+@@ -1217,14 +1408,14 @@ static void volte_audio_session_set_active(BOOL active);
  				while (ll > 0 && (line[ll - 1] == '\n' || line[ll - 1] == '\r')) line[--ll] = '\0';
  				if (ll > 0) say("volte: %s", line);
  				if (strstr(line, "VOLTE:DIALING")) {
@@ -10613,11 +12957,55 @@ index cef7cfc..c7a8116 100755
  						if ([g_call.uuid isEqual:callUUID] && !g_call.connected_reported) {
  							g_call.connected_reported = true;
  							set_kernel_audio_route(g_call.audio_route);
-@@ -1237,11 +1335,33 @@ static void volte_audio_session_set_active(BOOL active);
+@@ -1237,11 +1428,77 @@ static void volte_audio_session_set_active(BOOL active);
  			if (fp) fclose(fp); else close(read_fd);
  			int wst = 0;
  			waitpid(vpid, &wst, 0);
 -			dispatch_async(dispatch_get_main_queue(), ^{
++			if (WIFEXITED(wst) && WEXITSTATUS(wst) == 3) {
++				g_ims_pdn_rejected_until = time(NULL) + 600;
++			}
++			/* If VoLTE failed before connect on IMS-less LTE (radio==33, CS not registered),
++			 * drop RAT to GSM+WCDMA (IPC_NET_MODE_SEL 0x08/0x0A SET 0x01) and wait up to 15s for CS attach. */
++			__block bool need_rat_switch = false;
++			__block unsigned csfb_slot = 1;
++			dispatch_sync(g_modem_queue, ^{
++				if ([g_call.uuid isEqual:callUUID] && !g_call.connected_reported && g_call.end_action == nil) {
++					struct modem cm;
++					modem_read(&cm);
++					csfb_slot = g_call.slot;
++					if (cm.radio == 33 && cm.reg_cs != 2 && cm.reg_cs != 6) {
++						uint8_t cs_mode = 0x01; /* GSM + WCDMA */
++						if (modem_tx(csfb_slot, 0x08, 0x0A, 0x03, &cs_mode, 1) > 0) {
++							g_csfb_rat_switched = true;
++							g_csfb_rat_slot = csfb_slot;
++							need_rat_switch = true;
++							say("callkit: VoLTE exited (0x%x) on LTE without CS; requested RAT 0x01 (GSM/WCDMA) on slot %u",
++							    wst, csfb_slot);
++						}
++					}
++				}
++			});
++			if (need_rat_switch) {
++				for (int tries = 0; tries < 100; tries++) {
++					usleep(150000);
++					__block bool still_active = false;
++					dispatch_sync(g_modem_queue, ^{
++						still_active = [g_call.uuid isEqual:callUUID] && g_call.end_action == nil;
++					});
++					if (!still_active)
++						break;
++					struct modem cm;
++					modem_read(&cm);
++					if ((cm.radio != 33 && cm.radio != 0 && (cm.reg_cs == 2 || cm.reg_cs == 6)) ||
++					    cm.reg_cs == 2 || cm.reg_cs == 6) {
++						say("callkit: CSFB RAT ready after %d ms (tech=%d cs=%d ps=%d)",
++						    (tries + 1) * 150, cm.radio, cm.reg_cs, cm.reg_ps);
++						usleep(350000);
++						break;
++					}
++				}
++			}
 +			dispatch_async(g_modem_queue, ^{
  				if ([g_call.uuid isEqual:callUUID]) {
 -					CXCallEndedReason r = g_call.connected_reported ? CXCallEndedReasonRemoteEnded : CXCallEndedReasonFailed;
@@ -10650,7 +13038,7 @@ index cef7cfc..c7a8116 100755
  					set_kernel_audio_route(HAKIOS_CALL_SPEAKER);
  					report_call_ended(r);
  				}
-@@ -1312,7 +1432,7 @@ static void volte_audio_session_set_active(BOOL active);
+@@ -1312,13 +1569,20 @@ static void volte_audio_session_set_active(BOOL active);
  		pid_t vp = g_call.volte_pid;
  		g_call.volte_pid = 0;
  		kill(vp, SIGTERM);
@@ -10658,8 +13046,89 @@ index cef7cfc..c7a8116 100755
 +		(void)volte_audio_session_set_active;
  		set_kernel_audio_route(HAKIOS_CALL_SPEAKER);
  		[action fulfill];
- 		g_call = (struct active_call_state){ .modem_call_id = -1 };
-@@ -2098,11 +2218,22 @@ listen_ctserver(dispatch_queue_t queue)
+-		g_call = (struct active_call_state){ .modem_call_id = -1 };
++		clear_call();
+ 		say("callkit: VoLTE hangup sent SIGTERM to pid=%d", (int)vp);
+ 		return;
+ 	}
++	if (g_call.modem_call_id < 0 && g_call.dial_req_id == 0) {
++		set_kernel_audio_route(HAKIOS_CALL_SPEAKER);
++		[action fulfill];
++		clear_call();
++		say("callkit: cancelled call during pre-dial CSFB RAT switch");
++		return;
++	}
+ 	int req = modem_tx(g_call.slot, 0x02, 0x03, 0x01, NULL, 0);
+ 	if (req < 0) {
+ 		[action fail];
+@@ -1956,9 +2220,66 @@ xpc_value_type(xpc_object_t value)
+ 	return name ? name : "unknown";
+ }
+ 
++static const char cellular_data_off[] = "/private/var/local/cellular-data-off";
++
++static bool
++cellular_data_enabled(void)
++{
++	return access(cellular_data_off, F_OK) != 0;
++}
++
++static int
++set_cellular_data_enabled(bool enabled)
++{
++	if (enabled) {
++		return unlink(cellular_data_off) == 0 || errno == ENOENT ? 0 : errno;
++	}
++	int fd = open(cellular_data_off, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
++	if (fd == -1)
++		return errno;
++	close(fd);
++	return 0;
++}
++
++static bool
++is_cellular_data_enabled_key(const char *key)
++{
++	return strcmp(key, "kEnableCellularData") == 0 || strcmp(key, "kCellularDataEnabled") == 0;
++}
++
+ static void
+ serve_ctserver(const char *request, xpc_object_t message, xpc_object_t reply)
+ {
++	if (strcmp(request, "kPacketGetProperty") == 0) {
++		struct modem modem;
++		modem_read(&modem);
++		bool available = modem.up;
++		xpc_dictionary_apply(message, ^bool(const char *key, __unused xpc_object_t value) {
++			if (is_cellular_data_enabled_key(key))
++				xpc_dictionary_set_bool(reply, key, cellular_data_enabled());
++			else if (strcmp(key, "kCellularDataCapable") == 0)
++				xpc_dictionary_set_bool(reply, key, available);
++			return true;
++		});
++		return;
++	}
++	if (strcmp(request, "kPacketSetProperty") == 0 || strcmp(request, "kPacketSetPropertyWithReply") == 0) {
++		xpc_dictionary_apply(message, ^bool(const char *key, xpc_object_t value) {
++			if (!is_cellular_data_enabled_key(key))
++				return true;
++			xpc_type_t type = xpc_get_type(value);
++			int error = EINVAL;
++			if (type == XPC_TYPE_BOOL)
++				error = set_cellular_data_enabled(xpc_dictionary_get_bool(message, key));
++			else if (type == XPC_TYPE_INT64)
++				error = set_cellular_data_enabled(xpc_dictionary_get_int64(message, key) != 0);
++			else if (type == XPC_TYPE_UINT64)
++				error = set_cellular_data_enabled(xpc_dictionary_get_uint64(message, key) != 0);
++			xpc_dictionary_set_int64(reply, "kPosixError", error);
++			return false;
++		});
++		return;
++	}
+ 	if (strcmp(request, "kSmsIsMmsConfigured") == 0) {
+ 		xpc_dictionary_set_bool(reply, "kSmsMmsIsConfigured", false);
+ 		return;
+@@ -2098,11 +2419,22 @@ listen_ctserver(dispatch_queue_t queue)
  					NSMutableSet<NSNumber *> *set = g_xpc_peers[peerKey];
  					if (evVal && (xpc_get_type(evVal) == XPC_TYPE_INT64 || xpc_get_type(evVal) == XPC_TYPE_UINT64)) {
  						int64_t evId = xpc_dictionary_get_int64(message, "kEvent");
@@ -10687,7 +13156,16 @@ index cef7cfc..c7a8116 100755
  						}
  					}
  				} else if (request && strcmp(request, "kUnregisterNotification") == 0) {
-@@ -2260,20 +2391,20 @@ answer_for(NSString *name, const struct modem *modem, NSInvocation *invocation)
+@@ -2247,7 +2579,7 @@ answer_for(NSString *name, const struct modem *modem, NSInvocation *invocation)
+ 	if ([name isEqualToString:@"getDualSimCapability:"])
+ 		return (struct answer){ nil, dual_sim_not_supported, false };
+ 	if ([name isEqualToString:@"getCellularDataIsEnabled:"])
+-		return (struct answer){ nil, access("/private/var/local/cellular-data-off", F_OK) != 0 ? 1 : 0, false };
++		return (struct answer){ nil, cellular_data_enabled(), false };
+ 
+ 	BOOL info_request = [name isEqualToString:@"getSubscriptionInfo:"];
+ 	BOOL contexts_request = [name isEqualToString:@"getActiveContexts:"];
+@@ -2260,20 +2592,20 @@ answer_for(NSString *name, const struct modem *modem, NSInvocation *invocation)
  	if (info_request) {
  		NSArray *subs = context ? @[context] : @[];
  		id info = [objc_getClass("CTXPCServiceSubscriptionInfo") new];
@@ -10716,12 +13194,28 @@ index cef7cfc..c7a8116 100755
  		return (struct answer){ all, 0, false };
  	}
  	if (descriptors_request) {
-@@ -2500,6 +2631,33 @@ listen_coretelephony(TelephonyService *service)
+@@ -2401,12 +2733,9 @@ struct block_layout {
+ 	if ([name isEqualToString:@"setCellularDataEnable:completion:"]) {
+ 		BOOL enable = YES;
+ 		[invocation getArgument:&enable atIndex:2];
+-		if (enable) {
+-			unlink("/private/var/local/cellular-data-off");
+-		} else {
+-			int fd = open("/private/var/local/cellular-data-off", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+-			if (fd >= 0) close(fd);
+-		}
++		int code = set_cellular_data_enabled(enable);
++		if (code != 0)
++			error = [NSError errorWithDomain:NSPOSIXErrorDomain code:code userInfo:nil];
+ 		answer = (struct answer){ nil, 0, false };
+ 	} else {
+ 		answer = answer_for(name, &modem, invocation);
+@@ -2500,6 +2829,33 @@ listen_coretelephony(TelephonyService *service)
  	[listener resume];
  }
  
 +static void
-+ensure_bd_exec_inject(void)
++ensure_blastdoor_exec_inject(void)
 +{
 +	const char *dylib = access("/redwood/lib/libhakios.bd.dylib", R_OK) == 0 ?
 +	    "/redwood/lib/libhakios.bd.dylib" : "/usr/lib/bd.dylib";
@@ -10750,7 +13244,7 @@ index cef7cfc..c7a8116 100755
  static void
  ensure_callroute_exec_inject(void)
  {
-@@ -2507,7 +2665,7 @@ ensure_callroute_exec_inject(void)
+@@ -2507,7 +2863,7 @@ ensure_callroute_exec_inject(void)
  	    "/redwood/lib/libhakios.callroute.dylib" : "/usr/lib/libhakios.callroute.dylib";
  	if (access(dylib, R_OK) != 0)
  		return;
@@ -10759,7 +13253,7 @@ index cef7cfc..c7a8116 100755
  	size_t len = sizeof(cur) - 1;
  	if (sysctlbyname("kern.exec_inject", cur, &len, NULL, 0) != 0)
  		return;
-@@ -2517,7 +2675,7 @@ ensure_callroute_exec_inject(void)
+@@ -2517,7 +2873,7 @@ ensure_callroute_exec_inject(void)
  	char add_buf[192];
  	snprintf(add_buf, sizeof(add_buf), "%s callservicesd", dylib);
  	const char *add = add_buf;
@@ -10768,7 +13262,7 @@ index cef7cfc..c7a8116 100755
  	int n = snprintf(next, sizeof(next), "%s%s%s", cur, cur[0] ? ";" : "", add);
  	if (n <= 0 || (size_t)n >= sizeof(next))
  		return;
-@@ -2532,12 +2690,17 @@ setup_callroute_listener(void)
+@@ -2532,12 +2888,17 @@ setup_callroute_listener(void)
  	static int tok;
  	uint32_t status = notify_register_dispatch(HAKIOS_CALL_ROUTE_NOTIFY, &tok, dispatch_get_main_queue(), ^(int token) {
  		uint64_t route;
@@ -10790,15 +13284,15 @@ index cef7cfc..c7a8116 100755
  	});
  	if (status != NOTIFY_STATUS_OK) {
  		say("callroute: notify registration failed (%u)", status);
-@@ -2555,6 +2718,7 @@ main(void)
+@@ -2555,6 +2916,7 @@ main(void)
  		struct modem modem;
  
  		setvbuf(stderr, NULL, _IOLBF, 0);
-+		ensure_bd_exec_inject();
++		ensure_blastdoor_exec_inject();
  		ensure_callroute_exec_inject();
  		setup_callroute_listener();
  		asked = [NSMutableDictionary dictionary];
-@@ -2586,6 +2750,7 @@ main(void)
+@@ -2586,6 +2948,7 @@ main(void)
  
  		service = [TelephonyService new];
  		listen_ctserver(g_ctserver_queue);
@@ -10808,7 +13302,7 @@ index cef7cfc..c7a8116 100755
  		modem_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, g_modem_queue);
 diff --git a/userland/src/volte_call.c b/userland/src/volte_call.c
 new file mode 100644
-index 0000000..b2673ca
+index 00000000..69011172
 --- /dev/null
 +++ b/userland/src/volte_call.c
 @@ -0,0 +1,1385 @@
@@ -11735,8 +14229,8 @@ index 0000000..b2673ca
 +                            got_ip = 1;
 +                        }
 +                    } else if (ev.kind == HAKIOS_CP_EVENT_RX && ev.group == 0x0d && ev.index == 0x10 && ev.length >= 2 && ev.data[0] == 2 && ev.data[1] == 3) {
-+                        printf("IMS PDN act rejected (state=3), retrying (%d/3)...\n", pdn_try + 1);
-+                        act_fail = 1;
++                        printf("IMS PDN act rejected (state=3), aborting immediately for CSFB\n");
++                        return 3;
 +                    }
 +                }
 +                if (act_fail) { sleep(1); break; }
@@ -12198,7 +14692,7 @@ index 0000000..b2673ca
 +    return (rtp_pkts > 0) ? 0 : 11;
 +}
 diff --git a/xnuloader/loader.c b/xnuloader/loader.c
-index ca3db39..9c72844 100644
+index ca3db399..9c72844c 100644
 --- a/xnuloader/loader.c
 +++ b/xnuloader/loader.c
 @@ -1369,6 +1369,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)

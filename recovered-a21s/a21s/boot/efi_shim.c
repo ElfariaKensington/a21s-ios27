@@ -73,9 +73,10 @@ static void mm_init(const void *fdt) {
     mm_overlay(0xA0000000UL, 0xA1000000UL, T_RESERVED);   /* scratch */
     mm_overlay(0xA1000000UL, 0xA1A00000UL, T_LOADER_CODE); /* loader.efi */
     mm_overlay(0xA8000000UL, 0xB0000000UL, T_RESERVED);   /* first stage: image, stack, device tree copy, heap */
+    mm_overlay(0xB0000000UL, 0xB2000000UL, T_RESERVED);   /* low-bank iOS 27 GPU/marker/PRAM window (3/4/6 GB safe) */
     /* what the loader claims for itself or its payload: free for it to allocate (the DT reserves them for Samsung's debug) */
     mm_overlay(0xF0000000UL, 0xF4000000UL, T_CONV);       /* the payload's home */
-    mm_overlay(0xFA000000UL, 0xFB400000UL, T_CONV);       /* the panel's buffer: the loader keeps XNU out of it */
+    { u64 fba = g_fb_base & ~0x1FFFFFULL; mm_overlay(fba, fba + 0x1400000UL, T_CONV); }
     mm_overlay(0xFD000000UL, 0xFD200000UL, T_CONV);
     mm_overlay(0x91200000UL, 0x91400000UL, T_CONV);
     /* a 2 MiB page table granularity: shrink every free range inward, the edges become reserved */
@@ -224,7 +225,7 @@ static u64 l1[64] __attribute__((aligned(4096)));
 static u64 l2_dev[512] __attribute__((aligned(4096)));    /* 0x00000000-0x3fffffff */
 static u64 l2_80[512] __attribute__((aligned(4096)));     /* 0x80000000 */
 static u64 l2_c0[512] __attribute__((aligned(4096)));     /* 0xc0000000 */
-static u64 l2_hi[512] __attribute__((aligned(4096)));     /* 0x880000000 */
+static u64 l2_hi[4][512] __attribute__((aligned(4096)));  /* 0x880000000..0x97fffffff (up to 6 GB DRAM) */
 #define PTE_BLK 0x1ULL
 #define PTE_AF (1ULL << 10)
 #define PTE_SH (3ULL << 8)
@@ -235,7 +236,7 @@ static void map2(u64 *tbl, u64 base, u64 va, u64 len, u64 attr) {
     for (u64 a = va; a < va + len; a += 0x200000) tbl[((a - base) >> 21) & 511] = a | PTE_BLK | PTE_AF | PTE_SH | attr;
 }
 static void mmu_on(void) {
-    memset(l1, 0, sizeof(l1)); memset(l2_dev, 0, 4096); memset(l2_80, 0, 4096); memset(l2_c0, 0, 4096); memset(l2_hi, 0, 4096);
+    memset(l1, 0, sizeof(l1)); memset(l2_dev, 0, 4096); memset(l2_80, 0, 4096); memset(l2_c0, 0, 4096); memset(l2_hi, 0, sizeof(l2_hi));
     map2(l2_dev, 0, 0x10000000UL, 0x10000000UL, ATTR_DEV);                    /* the SoC's registers */
     for (int i = 0; i < nmm; i++) {
         if (mm[i].t == T_RESERVED) continue;                                   /* reserved memory stays unmapped */
@@ -243,7 +244,7 @@ static void mmu_on(void) {
             u64 *tbl = 0, base = 0;
             if (a >= 0x80000000UL && a < 0xC0000000UL) { tbl = l2_80; base = 0x80000000UL; }
             else if (a >= 0xC0000000UL && a < 0x100000000UL) { tbl = l2_c0; base = 0xC0000000UL; }
-            else if (a >= 0x880000000UL && a < 0x8C0000000UL) { tbl = l2_hi; base = 0x880000000UL; }
+            else if (a >= 0x880000000UL && a < 0x980000000UL) { u64 idx = (a - 0x880000000UL) >> 30; tbl = l2_hi[idx]; base = 0x880000000UL + (idx << 30); }
             if (tbl) tbl[((a - base) >> 21) & 511] = a | PTE_BLK | PTE_AF | PTE_SH | ATTR_WB;
         }
     }
@@ -251,9 +252,13 @@ static void mmu_on(void) {
     map2(l2_80, 0x80000000UL, 0x80000000UL, 0x2E00000UL, ATTR_WB);
     map2(l2_80, 0x80000000UL, 0x84000000UL, 0x1600000UL, ATTR_WB);
     map2(l2_80, 0x80000000UL, 0x8A000000UL, 0x600000UL, ATTR_WB);
-    map2(l2_80, 0x80000000UL, 0xA0000000UL, 0x10000000UL, ATTR_WB);
-    map2(l2_c0, 0xC0000000UL, 0xFA000000UL, 0x1400000UL, ATTR_NC);            /* the panel's buffer: uncached */
-    l1[0] = (u64)l2_dev | 3; l1[2] = (u64)l2_80 | 3; l1[3] = (u64)l2_c0 | 3; l1[34] = (u64)l2_hi | 3;
+    map2(l2_80, 0x80000000UL, 0xA0000000UL, 0x12000000UL, ATTR_WB);
+    { u64 fba = g_fb_base & ~0x1FFFFFULL;
+      if (fba >= 0xC0000000UL && fba < 0x100000000UL) map2(l2_c0, 0xC0000000UL, fba, 0x1400000UL, ATTR_NC);
+      else if (fba >= 0x80000000UL && fba < 0xC0000000UL) map2(l2_80, 0x80000000UL, fba, 0x1400000UL, ATTR_NC);
+    }
+    l1[0] = (u64)l2_dev | 3; l1[2] = (u64)l2_80 | 3; l1[3] = (u64)l2_c0 | 3;
+    for (int hi = 0; hi < 4; hi++) l1[34 + hi] = (u64)l2_hi[hi] | 3;
     u64 mair = 0x00UL | (0xffUL << 8) | (0x44UL << 16);
     u64 tcr = 28 | (1UL << 8) | (1UL << 10) | (3UL << 12) | (0UL << 14) | (1UL << 32);   /* T0SZ 36-bit, WB WA inner/outer, inner shareable, 4K, IPS 36-bit */
     u64 sctlr;
@@ -297,6 +302,7 @@ static int pe_load(const u8 *img, u64 *entry, u64 *base_out) {
 int efi_boot(void *dtb, const u8 *pe_image, struct map_file *system) {
     u64 entry, base;
     sysfile = system;
+    gop_mode.fb_base = g_fb_base;
     log_media.media_id = 2; log_media.present = 1; log_media.logical = 1; log_media.block_size = 512; log_media.last_block = LOG_SECS - 1;
     log_pinfo.revision = 0x1000; log_pinfo.type = 2; log_pinfo.end_lba = LOG_SECS - 1;
     { static const char n[] = "logdump"; for (int i = 0; i < 8; i++) log_pinfo.name[i] = n[i]; }
