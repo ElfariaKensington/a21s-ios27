@@ -13,7 +13,7 @@ mkdir -p "$OUT"; cd "$OUT"
 C=$OUT/c; PRE=$OUT/pre
 echo "== 0 clone stock cache from SSD $(date -u +%T)"
 rm -rf "$C" "$PRE" lse.log rewrite.log
-cp -c -R "$SRC" "$C"
+mkdir -p "$C"; for f in "$SRC"/dyld_shared_cache_arm64e*; do case "$f" in *.symbols) ;; *) cp "$f" "$C"/ ;; esac; done
 M=$C/dyld_shared_cache_arm64e
 TD=${IOS27_PRIVATE:-$PIPE/../private}
 unset TEXTDATA_SKIP; REV=()
@@ -31,10 +31,10 @@ echo "== 5 cachepatch $(date -u +%T)"
 CP="$PY -I $TOOLS/speed/cachepatch.py $C"
 PATCHES=$TD/patches.txt
 if [[ -f $PATCHES ]]; then while read -r va exp new rest; do [[ $va == \#* || -z $va ]] && continue; $CP $va $exp $new; done < "$PATCHES"; fi
-cp -c -R "$C" "$PRE"
+cp -c -R "$C" "$PRE" 2>/dev/null || { rm -rf "$PRE"; cp -R "$C" "$PRE"; }
 echo "== 6 rewrite-grow (ARMv8.3+ only) $(date -u +%T)"; $PY $HERE/aot/rewrite-grow.py cache $M --log "$OUT/rewrite.log" | tee "$OUT/rewrite.out" | tail -5
 $PY $HERE/aot/fix-cs.py $M $PRE/dyld_shared_cache_arm64e | tee "$OUT/fixcs.out" | tail -3
-echo "== 7 grow-check $(date -u +%T)"; $PY $HERE/aot/grow-check.py $M $PRE/dyld_shared_cache_arm64e "$OUT/rewrite.log" | tee "$OUT/grow-check.out" | tail -12
+echo "== 7 grow-check $(date -u +%T)"; $PY $HERE/aot/grow-check.py $M $PRE/dyld_shared_cache_arm64e "$OUT/rewrite.log" | tee "$OUT/grow-check.out"
 echo "== 8 text data $(date -u +%T)"
 if [[ -n ${TEXTDATA_SKIP:-} ]]; then
     $PY -I $HERE/textdata-guard.py check "$SRC/dyld_shared_cache_arm64e" "$M" --undef "$TD/undef.txt" ${REV[@]+"${REV[@]}"} | tee "$OUT/textdata.out" | tail -5

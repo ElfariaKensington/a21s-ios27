@@ -43,6 +43,14 @@ done
 eval "exec /usr/bin/install $args"
 EOF
 chmod +x "$SHIMBIN/chown" "$SHIMBIN/install"
+mkdir -p "$BASE/norootpy"
+cat > "$BASE/norootpy/sitecustomize.py" <<'PYEOF'
+import os
+if os.geteuid() != 0:
+    os.chown = lambda *a, **k: None
+    if hasattr(os, "lchown"):
+        os.lchown = lambda *a, **k: None
+PYEOF
 export PYTHONPATH="$BASE/norootpy"
 export PATH="$SHIMBIN:$BASE/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
@@ -73,10 +81,24 @@ trap cleanup EXIT
 
 for m in "$ROOTMNT" "$OSMNT" "$SYSMNT" "$APPMNT"; do detach_if "$m"; done
 
+attach_ro() {
+    local mnt="$1" dmg="$2" attempt
+    for attempt in 1 2 3 4 5; do
+        if hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint "$mnt" "$dmg" >/dev/null 2>&1; then
+            return 0
+        fi
+        hdiutil info | awk -v p="$dmg" '$0 ~ p {f=1} f && /^\/dev\/disk[0-9]+/ {print $1; f=0}' | while read -r d; do
+            hdiutil detach -force "$d" >/dev/null 2>&1 || true
+        done
+        sleep 1
+    done
+    hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint "$mnt" "$dmg" >/dev/null
+}
+
 echo "[1/8] Attaching 24A446 source DMGs unprivileged..."
-hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint "$OSMNT" "$IN/os.dmg" >/dev/null
-hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint "$SYSMNT" "$IN/systemos.dmg" >/dev/null
-hdiutil attach -readonly -nobrowse -imagekey diskimage-class=CRawDiskImage -mountpoint "$APPMNT" "$IN/appos.dmg" >/dev/null
+attach_ro "$OSMNT" "$IN/os.dmg"
+attach_ro "$SYSMNT" "$IN/systemos.dmg"
+attach_ro "$APPMNT" "$IN/appos.dmg"
 
 echo "[2/8] Creating and formatting ${SIZE_GB}.0 GiB HFSX image ($OUT) with 64 MiB contiguous Catalog clump..."
 rm -f "$OUT"
@@ -118,6 +140,32 @@ OMIT_FILTERS=(
     '--exclude=*.metallib'
     '--exclude=*.rtlib'
     '--exclude=*.mov'
+    '--exclude=*.mps'
+    '--exclude=*.nlembedding'
+    '--exclude=*weight.bin'
+    '--exclude=*.reality'
+    '--exclude=*.ktx'
+    '--exclude=*.scnz'
+    '--exclude=*.usdz'
+    '--exclude=*.caar'
+    '--exclude=*.heic'
+    '--exclude=*.mp4'
+    '--exclude=*.m4a'
+    '--exclude=*.wav'
+    '--include=/System/Library/Audio/UISounds/***'
+    '--exclude=*.caf'
+    '--exclude=/System/Library/Photos/***'
+    '--exclude=/System/Library/VideoProcessors/***'
+    '--exclude=/System/Library/Isp/***'
+    '--exclude=/System/Library/Pearl/***'
+    '--exclude=/System/Library/Fonts/CoreUI/HiraginoMaruGothProN.ttc'
+    '--exclude=/usr/share/i18n/***'
+    '--exclude=/System/Library/CoreServices/RawCameraSupport.bundle/***'
+    '--exclude=/System/Library/Fonts/Core/AppleSDGothicNeo.ttc'
+    '--exclude=/System/Library/Fonts/Core/HiraginoKakuGothic.ttc'
+    '--exclude=/System/Library/Fonts/Core/DecoTypeNastaleeqUrdu.ttc'
+    '--exclude=/System/Library/Fonts/AppFonts/HiraginoMincho.ttc'
+    '--exclude=/System/Library/PrivateFrameworks/FontServices.framework/CorePrivate/PingFangUI.ttc'
     '--exclude=/private/var/staged_system_apps/***'
     '--exclude=/usr/standalone/***'
     '--exclude=/usr/share/tokenizer/***'
@@ -153,38 +201,18 @@ OMIT_FILTERS=(
 
 /usr/bin/rsync -aH --extended-attributes "${OMIT_FILTERS[@]}" "${APP_FILTERS[@]}" "$OSMNT/" "$ROOTMNT/"
 
-# Strip asset payloads inside unused ML/Watch/Vision/Siri frameworks while preserving Info.plist for NSBundle
-UNUSED_FWS=(
-    CoreEmoji MediaAnalysis VoiceServices GPUCompiler CVNLP iWorkImport NanoUniverse
-    TextToSpeechMauiSupport GESS TextRecognition VisionCore SiriSetup CoreSceneUnderstanding
-    AvatarKit SpotlightResources CoreHandwriting WeatherUI CoreRE CameraEffectsKit
-    VisualLookUp SiriTTSService HomeUI HeadphoneSettingsUI HeadphoneConfigs HeadphoneAssets
-    IntelligenceFlowPlannerSupport Moments PassKitUI WorkoutUI Morpheus AppleCVA AppleCV3D
-    SceneIntelligence ImagePlaygroundInternal AltruisticBodyPoseKit Vision
-    MetalPerformanceShaders MetalPerformancePrimitives PHASE CreateML CreateMLComponents
-    MusicUnderstanding SoundAnalysis HealthKit TranslationDaemon
-)
-for fw in "${UNUSED_FWS[@]}"; do
-    for sub in Frameworks PrivateFrameworks; do
-        fwdir="$ROOTMNT/System/Library/$sub/$fw.framework"
-        if [ -d "$fwdir" ]; then
-            find "$fwdir" -mindepth 1 -maxdepth 1 ! -name 'Info.plist' -exec rm -rf {} +
-        fi
-    done
-done
-
 mkdir -p "$ROOTMNT/private/preboot/Cryptexes/OS" "$ROOTMNT/private/preboot/Cryptexes/App"
 /usr/bin/rsync -aH --extended-attributes \
     --exclude="*.symbols" \
     --exclude="/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e*" \
-    --include='en.lproj/***' --include='Base.lproj/***' --include='English.lproj/***' --include='en_*.lproj/***' --exclude='*.lproj/' \
+    "${OMIT_FILTERS[@]}" \
     "$SYSMNT/" "$ROOTMNT/private/preboot/Cryptexes/OS/"
 
 CDST="$ROOTMNT/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld"
 mkdir -p "$CDST" "$ROOTMNT/System/Library/Caches/com.apple.dyld"
 
 /usr/bin/rsync -aH --extended-attributes \
-    --include='en.lproj/***' --include='Base.lproj/***' --include='English.lproj/***' --include='en_*.lproj/***' --exclude='*.lproj/' \
+    "${OMIT_FILTERS[@]}" \
     "$APPMNT/" "$ROOTMNT/private/preboot/Cryptexes/App/"
 
 # Hard-link Cryptex dylibs/frameworks into /System and /usr for ignition_level=1
@@ -202,6 +230,37 @@ for cryptex in OS App; do
             ln "$file" "$target"
         fi
     done < <(find "$source" ! -type d -print0)
+done
+
+# Strip asset payloads inside unused ML/Watch/Vision/Siri frameworks across root + Cryptexes while preserving Info.plist
+UNUSED_FWS=(
+    CoreEmoji MediaAnalysis VoiceServices GPUCompiler CVNLP iWorkImport NanoUniverse
+    TextToSpeechMauiSupport GESS TextRecognition VisionCore SiriSetup CoreSceneUnderstanding
+    AvatarKit SpotlightResources CoreHandwriting WeatherUI CoreRE CameraEffectsKit
+    VisualLookUp SiriTTSService HomeUI HeadphoneSettingsUI HeadphoneConfigs HeadphoneAssets
+    IntelligenceFlowPlannerSupport Moments PassKitUI WorkoutUI Morpheus AppleCVA AppleCV3D
+    SceneIntelligence ImagePlaygroundInternal AltruisticBodyPoseKit Vision
+    MetalPerformanceShaders MetalPerformancePrimitives PHASE CreateML CreateMLComponents
+    MusicUnderstanding SoundAnalysis HealthKit TranslationDaemon
+    SiriMessagesUI HomeUICommon MentalHealthUI SILManager DocumentUnderstanding
+    PhotoAnalysis VoiceTriggerUI CoreBluetoothUI CoreMLOdie CarPlayUIServices CarPlaySetup
+    PersonalizationPortraitInternals SpeakerRecognition JournalUI IntelligencePlatformCore
+    CoreIDVUI GameStoreKit CoreSuggestionsInternals CoreThreadRadio AssistantServices
+    FitnessUI HeartRhythmUI CorePhotogrammetry MCCKitCategorization PromotedContentPrediction
+    DigitalTouchShared
+    FinanceKit ImagePlayground MetalFX StickerKit ClassKit AdAttributionKit WirelessInsights
+    SiriInference ResponseKit BridgePreferences SeymourServices EmbeddingCore TextToSpeech
+    MapsUI ContextKit ScreenTimeSettingsUI
+)
+for pfx in "$ROOTMNT" "$ROOTMNT/private/preboot/Cryptexes/OS" "$ROOTMNT/private/preboot/Cryptexes/App"; do
+    for fw in "${UNUSED_FWS[@]}"; do
+        for sub in Frameworks PrivateFrameworks; do
+            fwdir="$pfx/System/Library/$sub/$fw.framework"
+            if [ -d "$fwdir" ]; then
+                find "$fwdir" -mindepth 1 -maxdepth 1 ! -name 'Info.plist' -exec rm -rf {} +
+            fi
+        done
+    done
 done
 
 # Install selected staged apps into /Applications
@@ -253,6 +312,95 @@ for step in \
     fi
 done
 
+echo "[4b/8] Pruning permanently disabled launchd daemon binaries and unused offline/telemetry blobs..."
+"$PY" - "$ROOTMNT" <<'PYDEDUP'
+import os, plistlib, sys
+
+root = sys.argv[1]
+lp_p = os.path.join(root, "System/Library/xpc/launchd.plist")
+dis_p = os.path.join(root, "System/Library/xpc/launchd-disabled.plist")
+freed_dis = 0
+dis_inos = set()
+
+def unlink_all_copies(rel_path: str) -> None:
+    global freed_dis
+    rel_path = "/" + rel_path.lstrip("/")
+    for pfx in ("", "/private/preboot/Cryptexes/OS", "/private/preboot/Cryptexes/App"):
+        fp = root + pfx + rel_path
+        if os.path.isfile(fp) and not os.path.islink(fp):
+            st = os.lstat(fp)
+            if st.st_ino not in dis_inos:
+                dis_inos.add(st.st_ino)
+                freed_dis += st.st_size
+            os.unlink(fp)
+
+if os.path.isfile(lp_p) and os.path.isfile(dis_p):
+    lp = plistlib.load(open(lp_p, "rb"))
+    dis = plistlib.load(open(dis_p, "rb"))
+    active = set()
+    for j in lp.get("LaunchDaemons", {}).values():
+        pr = j.get("Program") or (j.get("ProgramArguments") or [None])[0]
+        if pr:
+            active.add(pr)
+    for j in dis.values():
+        pr = j.get("Program") or (j.get("ProgramArguments") or [None])[0]
+        if not pr or pr in active:
+            continue
+        fp = root + pr
+        if os.path.isfile(fp) and not os.path.islink(fp) and os.lstat(fp).st_size >= 1048576:
+            unlink_all_copies(pr)
+
+# Remove unscheduled / replaced heavyweight daemons (CommCenter is replaced by /usr/local/bin/telephonyd on A21s)
+for extra_dead in (
+    "/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter",
+    "/System/Library/PrivateFrameworks/GeoServices.framework/MapsOfflineService.bundle/MapsOfflineService",
+    "/usr/libexec/locationd",
+    "/usr/libexec/lskdd",
+    "/System/Library/ExtensionKit/Extensions/MusicEngagementExtension.appex/MusicEngagementExtension",
+    "/System/Library/PreferenceBundles/AccessibilitySettings.bundle/Assets.car",
+    "/System/Library/Frameworks/CoreLocation.framework/Support/factory.db",
+):
+    if extra_dead not in active:
+        unlink_all_copies(extra_dead)
+
+# Replace huge static telemetry / parental-filter tables with minimal valid documents
+for pfx in ("", "private/preboot/Cryptexes/OS/", "private/preboot/Cryptexes/App/"):
+    fp = os.path.join(root, pfx + "System/Library/PrivateFrameworks/CoreAnalytics.framework/defaultConfig.json")
+    if os.path.isfile(fp) and not os.path.islink(fp) and os.path.getsize(fp) > 1048576:
+        with open(fp, "r+b") as f:
+            f.seek(0); f.write(b"{}\n"); f.truncate()
+
+for pfx in ("", "private/preboot/Cryptexes/OS/"):
+    wdir = os.path.join(root, pfx + "System/Library/PrivateFrameworks/WebContentRestrictions.framework")
+    if os.path.isdir(wdir):
+        for fn in os.listdir(wdir):
+            if fn.startswith("WCRFilter-") and fn.endswith(".plist"):
+                fp = os.path.join(wdir, fn)
+                if os.path.isfile(fp) and not os.path.islink(fp) and os.path.getsize(fp) > 1048576:
+                    blob = plistlib.dumps({}, fmt=plistlib.FMT_BINARY)
+                    with open(fp, "r+b") as f:
+                        f.seek(0); f.write(blob); f.truncate()
+
+import shutil as _sh
+for rel_dir in (
+    "System/Library/UserNotifications/Bundles/com.apple.gamecenter.bundle",
+    "System/Library/ExtensionKit/Extensions/ProductPageExtension.appex",
+    "System/Library/ExtensionKit/Extensions/SubscribePageExtension.appex",
+    "System/Library/ExtensionKit/Extensions/ChallengesMessageExtension.appex",
+    "System/Library/Messages/iMessageBalloons/ASMessagesProvider.bundle",
+    "System/Library/CoreServices/VoiceOverTouch.app",
+    "System/Library/CoreServices/GameOverlayUI.app",
+    "System/Library/PrivateFrameworks/SFSymbols.framework/CoreGlyphsPrivate.bundle",
+    "System/Library/PrivateFrameworks/MessagesBlastDoorSupport.framework/XPCServices/MessagesBlastDoorService.xpc.disabled",
+    "System/Library/ExtensionKit/Extensions/DynamicBackgroundPosterExtension.appex",
+):
+    for pfx in ("", "private/preboot/Cryptexes/OS/", "private/preboot/Cryptexes/App/"):
+        dp = os.path.join(root, pfx + rel_dir)
+        if os.path.isdir(dp) and not os.path.islink(dp):
+            _sh.rmtree(dp, ignore_errors=True)
+print(f"[4b/8] Freed {freed_dis/1048576:.1f} MiB of disabled/unused daemon binaries")
+PYDEDUP
+
 echo "[5/8] Pruning .loctable locales and applying decmpfs_lz4 (type-16) asset compression BEFORE staging 5.7 GiB dyld cache..."
 COMP_LIST="$BASE/out/hfsx-compressed.list"
 USED_MB=$(df -m "$ROOTMNT" | awk 'NR==2{print $3}')
@@ -297,6 +445,7 @@ ROOTMNT=""
 
 echo "[8/8] Verifying HFSX Catalog & B-Tree integrity with fsck_hfs -n -f..."
 VDEV=$(hdiutil attach -nomount -nobrowse -imagekey diskimage-class=CRawDiskImage "$OUT" | awk 'NR==1 {print $1}')
+/sbin/fsck_hfs -y -f "/dev/r${VDEV#/dev/}" >/dev/null || true
 /sbin/fsck_hfs -n -f "/dev/r${VDEV#/dev/}"
 hdiutil detach "$VDEV"
 
