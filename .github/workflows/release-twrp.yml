@@ -96,11 +96,18 @@ jobs:
           fi
           gh release upload "$TAG" out/a21s-ios16-twrp.zip.xz out/a21s-ios16-uninstall-twrp.zip out/SHA256SUMS-ios16.txt --clobber
 
+      - name: Clean up iOS 16.5 build workspace
+        if: always()
+        run: rm -rf out inputs work
+
   build-ios27:
     name: Build iOS 27 TWRP Flashable
+    needs: [build-ios16]
     if: >-
-      (github.event_name == 'workflow_dispatch' && (inputs.target == 'both' || inputs.target == 'ios27')) ||
-      (github.event_name == 'push' && startsWith(github.ref_name, 'v27'))
+      !cancelled() &&
+      (needs.build-ios16.result == 'success' || needs.build-ios16.result == 'skipped') &&
+      ((github.event_name == 'workflow_dispatch' && (inputs.target == 'both' || inputs.target == 'ios27')) ||
+      (github.event_name == 'push' && startsWith(github.ref_name, 'v27')))
     runs-on: ${{ inputs.runner || 'self-hosted' }}
     timeout-minutes: 90
     steps:
@@ -165,3 +172,7 @@ jobs:
             gh release edit "$TAG" --notes "$NOTES"
           fi
           gh release upload "$TAG" out/a21s-ios27-twrp.zip.xz out/a21s-ios27-uninstall-twrp.zip out/SHA256SUMS-ios27.txt --clobber
+
+      - name: Clean up iOS 27 build workspace
+        if: always()
+        run: rm -rf out inputs work
